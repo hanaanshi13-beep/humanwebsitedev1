@@ -2,11 +2,15 @@
 // /app-preview — the interactive HUMAN app prototype (V3 — Sunlit), for visitors to try themselves.
 // The prototype is hosted separately (APP_PROTOTYPE_URL) and shown here unchanged, inside a sandboxed frame:
 //   sandbox="allow-scripts allow-forms"   scripts run and its one text box works; nothing else is granted. Without
-//                                         allow-same-origin the frame has no storage, cookies or origin of its own;
-//                                         without the navigation and popup permissions it cannot move this page or
-//                                         open windows. It cannot read or change anything on humanforlife.in.
+//                                         allow-same-origin its scripts have no storage, no script-readable cookies
+//                                         and no origin of their own; without the navigation and popup permissions
+//                                         it cannot move this page or open windows. It cannot read or change
+//                                         anything on humanforlife.in.
+//   credentialless (set by the script)    Chromium: the frame's requests carry no cookies either
 //   allow="…'none'"                       camera, microphone, location, payment and the rest are refused outright
-//   referrerpolicy="no-referrer"          the prototype's host is not told which page embedded it
+//   referrerpolicy="no-referrer"          requests to the prototype's host carry no address of this page
+// The frame's address is set by the script below, so nothing is requested from the prototype's host when scripting
+// is off (the prototype could not run then anyway).
 // The page around it is deliberately bare: the site's navigation, a way back, the example-data disclosure, and the
 // prototype. No footer, so the page is exactly one screen tall and only the prototype scrolls.
 import Base from '../layouts/Base.astro';
@@ -24,26 +28,27 @@ import { APP_PROTOTYPE_URL, APP_PROTOTYPE_PROBE } from '../data/site';
       <a class="ap__back" href="/"><span class="arr arr--back" aria-hidden="true">←</span> Back to home</a>
       <h1 class="vh" id="ap-title">HUMAN app prototype</h1>
       <p class="ap__note">
-        Interactive prototype · Example data only<span class="ap__note-more"> · <a href="/medical-disclaimer">Not medical advice</a></span>
+        <span class="ap__note-long">Interactive prototype</span><span class="ap__note-short">Prototype</span> · Example data only ·
+        <a href="/medical-disclaimer">Not medical advice</a>
       </p>
       <button class="ap__reload" type="button" data-ap-reload hidden>
         <span aria-hidden="true">↻</span><span class="ap__reload-text"> Reload prototype</span><span class="vh ap__reload-vh">Reload prototype</span>
       </button>
+      <!-- tells screen-reader users what the prototype is doing (the visible messages are below) -->
+      <p class="vh" role="status" data-ap-live></p>
     </div>
 
     <div class="ap__stage">
       <iframe
         class="ap__frame"
         data-ap-frame
-        src={APP_PROTOTYPE_URL}
         title="HUMAN app prototype: an interactive demonstration running on example data"
         sandbox="allow-scripts allow-forms"
-        allow="accelerometer 'none'; ambient-light-sensor 'none'; autoplay 'none'; bluetooth 'none'; camera 'none'; clipboard-read 'none'; clipboard-write 'none'; display-capture 'none'; encrypted-media 'none'; fullscreen 'none'; geolocation 'none'; gyroscope 'none'; hid 'none'; magnetometer 'none'; microphone 'none'; midi 'none'; payment 'none'; picture-in-picture 'none'; publickey-credentials-get 'none'; screen-wake-lock 'none'; serial 'none'; usb 'none'; web-share 'none'; xr-spatial-tracking 'none'"
-        referrerpolicy="no-referrer"
-        loading="eager"></iframe>
+        allow="accelerometer 'none'; autoplay 'none'; camera 'none'; clipboard-read 'none'; clipboard-write 'none'; display-capture 'none'; encrypted-media 'none'; fullscreen 'none'; gamepad 'none'; geolocation 'none'; gyroscope 'none'; hid 'none'; magnetometer 'none'; microphone 'none'; midi 'none'; payment 'none'; picture-in-picture 'none'; publickey-credentials-get 'none'; screen-wake-lock 'none'; serial 'none'; sync-xhr 'none'; usb 'none'; xr-spatial-tracking 'none'"
+        referrerpolicy="no-referrer"></iframe>
 
-      <!-- shown while the prototype loads (only when scripting is on: without it the frame is simply shown) -->
-      <div class="ap__state ap__state--loading" data-ap-loading role="status">
+      <!-- shown while the prototype loads (only when scripting is on) -->
+      <div class="ap__state ap__state--loading" data-ap-loading tabindex="-1">
         <p><span class="ap__pulse" aria-hidden="true"></span>Loading the interactive prototype…</p>
       </div>
 
@@ -88,21 +93,39 @@ import { APP_PROTOTYPE_URL, APP_PROTOTYPE_PROBE } from '../data/site';
     const probeUrl = root.dataset.probe!;
     const SLOW_MS = 15000; // a prototype that has not loaded by now is treated as unavailable
 
+    const live = root.querySelector<HTMLElement>('[data-ap-live]')!;
+    const SAY = { loading: 'Loading the interactive prototype.', ready: 'The interactive prototype is ready.', trouble: '' }; // the fallback panel announces itself
+
     let loaded = false; // the frame fired "load"
     let reachable: boolean | null = null; // the probe's answer (null: not known yet)
     let override = false; // the visitor chose "Show it anyway"
     let slow = 0;
     let attempt = 0;
+    let asked = false; // the visitor pressed Try again or Reload: focus follows the outcome
+    let state = '';
 
     function show() {
-      const bad = !override && (reachable === false || (!loaded && slow === -1));
+      // too slow: the frame has not loaded, or the probe has not answered, by the time limit
+      const late = slow === -1 && (!loaded || reachable === null);
+      const bad = !override && (reachable === false || late);
       const ready = !bad && loaded && (reachable !== null || override);
-      root!.dataset.apState = bad ? 'trouble' : ready ? 'ready' : 'loading';
+      const next = bad ? 'trouble' : ready ? 'ready' : 'loading';
+      root!.dataset.apState = next;
       trouble.hidden = !bad;
       loading.hidden = bad || ready;
       reload.hidden = !ready;
       // while a message covers it, the frame is out of the tab order and hidden from assistive technology
       frame.inert = !ready;
+      if (next !== state) {
+        state = next;
+        live.textContent = SAY[next];
+        if (asked && next !== 'loading') {
+          asked = false;
+          // after a retry the visitor lands on the outcome: the prototype, or the Try again button
+          if (next === 'ready') frame.focus();
+          else root!.querySelector<HTMLElement>('[data-ap-retry]')!.focus();
+        }
+      }
     }
 
     function probe() {
@@ -116,25 +139,30 @@ import { APP_PROTOTYPE_URL, APP_PROTOTYPE_PROBE } from '../data/site';
       img.referrerPolicy = 'no-referrer';
       img.onload = () => n === attempt && ((reachable = true), show());
       img.onerror = () => n === attempt && ((reachable = false), show());
-      img.src = probeUrl + (n > 1 ? `?retry=${n}` : '');
+      // never answered from the browser's cache: the question is whether the host is reachable now
+      img.src = `${probeUrl}?check=${Date.now().toString(36)}${n}`;
     }
 
-    function start(reloadFrame: boolean) {
+    function start(byVisitor: boolean) {
       override = false;
       window.clearTimeout(slow);
       slow = window.setTimeout(() => {
         slow = -1;
         show();
       }, SLOW_MS);
-      if (reloadFrame) {
-        loaded = false;
-        frame.src = src;
-      }
+      loaded = false;
+      frame.setAttribute('credentialless', ''); // Chromium: the frame's requests carry no cookies (set before it loads)
+      frame.src = src;
       probe();
       show();
+      if (byVisitor) {
+        asked = true;
+        loading.focus(); // the button just pressed is now hidden: keep focus on the message that replaced it
+      }
     }
 
     frame.addEventListener('load', () => {
+      if (!frame.getAttribute('src')) return; // the empty frame, before its address is set
       loaded = true;
       show();
     });
@@ -146,7 +174,7 @@ import { APP_PROTOTYPE_URL, APP_PROTOTYPE_PROBE } from '../data/site';
       show();
       frame.focus();
     });
-    window.addEventListener('online', () => root.dataset.apState === 'trouble' && start(true));
+    window.addEventListener('online', () => root.dataset.apState === 'trouble' && start(false));
 
     // The prototype's wide layout (its side panel beside the phone) needs about 800px of height and does not
     // scroll: on a shorter frame the panel's top and bottom (who you are viewing as, the journeys, its example-data
@@ -155,15 +183,28 @@ import { APP_PROTOTYPE_URL, APP_PROTOTYPE_PROBE } from '../data/site';
     //   scale   a little short (laptops): the frame is laid out 800px tall and scaled down to fit, never below 75 %
     //   column  shorter still: the frame becomes a phone-width column, where the prototype switches to its own
     //           phone layout (everything is then reached from its "Example data" button)
+    // The prototype's phone layout draws itself 390 units wide and scales to the frame's width, so a wide, short
+    // frame (a phone held sideways) would show a magnified sliver of it: that also gets the column.
     const stage = frame.parentElement!;
     const NEED = 800;
     const MIN_SCALE = 0.75;
     const COLUMN = 420;
     const PHONE_LAYOUT = 760; // the prototype's own breakpoint
+    const PHONE_UNITS = 390; // the width its phone layout is drawn at
+    const MIN_UNITS_TALL = 420; // the least of that layout's height worth showing
     function fit() {
       const w = stage.clientWidth;
       const h = stage.clientHeight;
-      const mode = w <= PHONE_LAYOUT || h >= NEED ? 'fill' : h / NEED >= MIN_SCALE ? 'scale' : 'column';
+      const mode =
+        w <= PHONE_LAYOUT
+          ? (h * PHONE_UNITS) / w < MIN_UNITS_TALL
+            ? 'column'
+            : 'fill'
+          : h >= NEED
+            ? 'fill'
+            : h / NEED >= MIN_SCALE
+              ? 'scale'
+              : 'column';
       root!.dataset.apFit = mode;
       if (mode === 'scale') {
         const k = h / NEED;
@@ -171,7 +212,8 @@ import { APP_PROTOTYPE_URL, APP_PROTOTYPE_PROBE } from '../data/site';
         frame.style.height = `${NEED}px`;
         frame.style.transform = `scale(${k.toFixed(5)})`;
       } else {
-        frame.style.width = mode === 'column' ? `${Math.min(w, COLUMN)}px` : '';
+        // a column is at most 420px wide, and narrow enough that the phone layout keeps a usable height
+        frame.style.width = mode === 'column' ? `${Math.round(Math.min(w, COLUMN, Math.max(280, h * 0.75)))}px` : '';
         frame.style.height = '';
         frame.style.transform = '';
       }
@@ -202,8 +244,9 @@ import { APP_PROTOTYPE_URL, APP_PROTOTYPE_PROBE } from '../data/site';
   }
   .ap__bar {
     display: flex;
+    flex-wrap: wrap; /* at very large text sizes the line wraps rather than pushing a control off screen */
     align-items: center;
-    gap: 8px 20px;
+    gap: 0 20px;
     width: 100%;
     min-height: 44px;
     font-size: var(--fs-note);
@@ -221,6 +264,17 @@ import { APP_PROTOTYPE_URL, APP_PROTOTYPE_PROBE } from '../data/site';
   .ap__back:hover {
     text-decoration: underline;
     text-underline-offset: 4px;
+  }
+  /* the bar is exactly as tall as its controls: their focus ring sits inside them, where nothing covers it */
+  .ap__back:focus-visible,
+  .ap__reload:focus-visible {
+    outline-offset: -3px;
+  }
+  .ap__note-short {
+    display: none;
+  }
+  .ap__state--loading:focus {
+    outline: none; /* focused only to keep a keyboard user's place; the message itself is not a control */
   }
   .ap__note {
     margin: 0;
@@ -361,9 +415,17 @@ import { APP_PROTOTYPE_URL, APP_PROTOTYPE_PROBE } from '../data/site';
       gap: 4px 12px;
       font-size: 0.75rem;
     }
-    .ap__note-more,
+    .ap__note-long,
     .ap__reload-text {
       display: none;
+    }
+    .ap__note-short {
+      display: inline;
+    }
+    .ap__note {
+      flex: 1 1 0;
+      min-width: 0;
+      line-height: 1.3;
     }
     .ap__reload-vh {
       display: inline;

@@ -80,14 +80,24 @@ const phones = [
 
 <style>
   .cv {
-    --cv-phone-h: min(62svh, 650px, 78vw);
+    /* The reference's device height and vertical position, with one integration guard for short screens (landscape
+       phones, heavily zoomed windows): the device never grows past the room between the site's navigation capsule
+       and the invitation, and never rises under the capsule. At every size the reference was approved at, the
+       guard is inactive and these are exactly the reference's values. */
+    --cv-room: calc(100svh - 72px - 112px); /* stage minus the navigation capsule and the invitation block */
+    --cv-ref-h: min(62svh, 650px, 78vw);
+    --cv-ref-top: 44%;
+    --cv-phone-h: max(96px, min(var(--cv-ref-h), var(--cv-room)));
     --cv-phone-w: calc(var(--cv-phone-h) * 810 / 1570);
-    --cv-top: 44%;
+    --cv-top: max(var(--cv-ref-top), calc(72px + var(--cv-phone-h) * 0.5));
     --cv-invite-gap: 23px;
     /* where each phone settles: half a phone plus a small gap from the centre, never past a quarter of the stage */
     --cv-sep: min(calc(var(--cv-phone-w) * 0.5 + clamp(12px, 2.7vw, 32px)), 25vw);
     position: relative;
     color: #f2eee5;
+    /* Phones: when the browser's toolbar retracts, the screen is a little taller than the 100svh stage. This
+       continues the stage's lower edge into that strip, so the room does not end in a line. */
+    background: linear-gradient(90deg, #151c22 0%, #1a1119 50%, #190e13 100%);
   }
 
   /* ---- static (default): one screen, the settled composition ---- */
@@ -253,6 +263,21 @@ const phones = [
     opacity: 1;
     transition: opacity 0.6s ease;
   }
+  .cv__phone:global(.is-missing) {
+    visibility: hidden;
+  }
+  /* live, before the script's first frame (a reload part-way through, a slow connection): the opening state, so
+     nothing that the film has not revealed yet is shown and then taken away */
+  .cv.is-live:not([data-cv-live]) .cv__invite {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .cv.is-live:not([data-cv-live]) .cv__glow {
+    opacity: 0.42;
+  }
+  .cv.is-live:not([data-cv-live]) .cv__cue {
+    opacity: 0;
+  }
 
   /* ---- the invitation ---- */
   .cv__invite {
@@ -369,8 +394,8 @@ const phones = [
   /* ---- the reference's own breakpoints ---- */
   @media (max-width: 760px) {
     .cv {
-      --cv-phone-h: min(56svh, 560px, 88vw);
-      --cv-top: 42%;
+      --cv-ref-h: min(56svh, 560px, 88vw);
+      --cv-ref-top: 42%;
     }
     .cv__glow--teal {
       background: radial-gradient(ellipse 76% 59% at 5% 54%, #3c929a9c, #2057618f 40%, transparent 100%);
@@ -391,8 +416,8 @@ const phones = [
   }
   @media (max-height: 650px) and (min-width: 761px) {
     .cv {
-      --cv-phone-h: 54svh;
-      --cv-top: 43%;
+      --cv-ref-h: 54svh;
+      --cv-ref-top: 43%;
       --cv-invite-gap: 29px;
     }
     .cv__cta {
@@ -403,6 +428,23 @@ const phones = [
     }
     .cv__cue {
       bottom: 66px;
+    }
+  }
+  /* short screens only (integration): the cue's fixed offset would put it over the opening pose, so it sits lower,
+     and on the shortest it is left out */
+  @media (max-width: 760px) and (max-height: 620px) {
+    .cv__cue {
+      bottom: 36px;
+    }
+  }
+  @media (max-width: 760px) and (max-height: 420px), (min-width: 761px) and (max-height: 520px) {
+    .cv__cue {
+      bottom: 14px;
+    }
+  }
+  @media (max-height: 330px) {
+    .cv.is-live .cv__cue {
+      display: none;
     }
   }
   @media (prefers-reduced-motion: reduce) {

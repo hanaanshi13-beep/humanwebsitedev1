@@ -19,8 +19,10 @@ export const FOOTER_NAV = [
 
 // The interactive HUMAN app prototype (V3 — Sunlit), hosted separately and shown on /app-preview inside a sandboxed
 // frame. It runs entirely in the visitor's browser on invented example data: it makes no requests of its own beyond
-// loading its files, and nothing typed or chosen in it is sent anywhere (audited 2026-12-01). If this address or
-// the prototype changes, repeat that audit before publishing.
+// loading its files, and nothing typed or chosen in it is sent anywhere (audited 2026-12-01). That audit is of the
+// build deployed on that date: the frame shows whatever the address serves, so the test APP-LIVE (tests/e2e.mjs,
+// run with E2E_LIVE_PROTO=1) compares the live files with the audited ones by checksum. If the address or the
+// prototype changes, repeat the audit and update those checksums before publishing.
 export const APP_PROTOTYPE_URL = 'https://autonomous-blue-llmsbapm.edgeone.dev/';
 // One of the prototype's own pictures. /app-preview fetches it to tell whether the prototype's host is reachable
 // and its files are in place (a page cannot look inside a frame from another site).

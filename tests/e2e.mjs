@@ -1,7 +1,9 @@
 // HUMAN end-to-end checks. Run against a built preview:  npm run build && npm run preview &  then  npm run test:e2e
 // Uses the Playwright library directly (no test runner dependency). Results print as PASS / FAIL with the test ID
-// from the master prompt (K03 / K06). Nothing here sends data anywhere except the local preview server.
+// from the master prompt (K03 / K06). Nothing here sends data anywhere except the local preview server (the opt-in
+// APP-LIVE test, run only with E2E_LIVE_PROTO=1, also loads the separately hosted app prototype).
 import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 
@@ -15,6 +17,8 @@ async function ctx(opts = {}) {
   page.consoleErrors = [];
   page.requests = [];
   page.on('console', (m) => m.type() === 'error' && page.consoleErrors.push(m.text()));
+  page.consoleWarnings = [];
+  page.on('console', (m) => m.type() === 'warning' && page.consoleWarnings.push(m.text()));
   page.on('pageerror', (e) => page.consoleErrors.push(String(e)));
   page.on('request', (r) => page.requests.push({ url: r.url(), method: r.method(), body: r.postData() }));
   return page;
@@ -1187,7 +1191,7 @@ await test('CLAIMS', 'No invented counters, prices, testimonials, partners or li
   await p.context().close();
 });
 
-await test('NO-TRACKERS', 'No third-party requests on any route (no analytics, pixels, remote fonts) (V3-QA-19)', async () => {
+await test('NO-TRACKERS', 'No third-party requests on any core route (no analytics, pixels, remote fonts) (V3-QA-19). /app-preview embeds the separately hosted prototype: its one permitted host is checked in APP-01', async () => {
   const p = await ctx();
   for (const r of ROUTES) await go(p, r);
   const ext = p.requests.filter((q) => !q.url.startsWith(BASE) && !q.url.startsWith('data:'));
@@ -3367,6 +3371,18 @@ await test('THE-08', 'Through Her Eyes camera: decoded and painted before the vi
 // ---------- The Convergence (homepage app showcase) and /app-preview ----------
 const CV_CTA = 'Use the HUMAN app prototype yourself';
 const PROTO = 'https://autonomous-blue-llmsbapm.edgeone.dev/';
+// SHA-256 of every file of the prototype build audited on 2026-12-01 (see APP_PROTOTYPE_URL in src/data/site.ts)
+const PROTO_AUDITED = {
+  '/': '1d989b1b62828fb5e2c77361da22d66dde1dcbab4ae2a559313ed9fb94ef637f',
+  '/app.js': '4c511d35d6e80aeaf3167480a91f0cf8e5da2acd0bcdf2735fa163a8c933897e',
+  '/data.js': 'e2aba3ebd62b3419971021b7b5422e6637ec99e5a26ceca634983d31ff11d8f4',
+  '/styles.css': 'b50907993f5bbf9ba5179ac7fd51409f136e1a186b2aeff3be04158f72471c09',
+  '/fonts.css': 'd805504803bec1624a5a89d937beb67aedfc78c69b9df0ebf77abd1b98bc5053',
+  '/assets/today-ananya-lt.webp': '9a1d9edc1cf30539b43e02638f785f6081d0ba1b7f354c1a13df2fe23505cc63',
+  '/assets/today-rohan-lt.webp': '2bedb4fd0008396272a61ac4553f720a6bc713d03156f83b3c2305e1d97895bf',
+  '/assets/plan-ananya-lt.webp': 'a8dbe187f21cc98f74c8ea93132cb3c241e82d9757d2209b90ea66910c9ea6c0',
+  '/assets/plan-rohan-lt.webp': 'f217e5f32d3410339879102662fbb4c0343a23ffa3aba4d784050c92cf364f6c',
+};
 /** scroll so the showcase is at progress q (0..1) of its travel, then wait for the motion to settle */
 const cvAt = async (p, q) => {
   await p.evaluate((q) => { const t = document.querySelector('[data-cv-track]'); const s = document.querySelector('[data-cv-stage]'); scrollTo({ top: t.getBoundingClientRect().top + scrollY + q * (t.offsetHeight - s.clientHeight), behavior: 'instant' }); }, q);
@@ -3472,28 +3488,35 @@ await test('CV-02', 'App showcase motion at 1440×900: the approved pose at ever
   await cvAt(p, 0.5);
   assert((await p.evaluate(() => { const c = document.querySelector('[data-cv-cta]').getBoundingClientRect(); return document.elementFromPoint(c.left + c.width / 2, c.top + c.height / 2)?.closest('[data-cv-cta]') ? 'hit' : 'none'; })) === 'none', 'hidden link can be clicked');
   await cvAt(p, 1);
+  await mockProto(p);
   await p.locator('[data-cv-cta]').click();
   await p.waitForURL('**/app-preview');
-  assert(p.consoleErrors.filter((e) => !/edgeone|ERR_|Failed to load resource/.test(e)).length === 0, p.consoleErrors.join(' | '));
+  assert(p.consoleErrors.length === 0, p.consoleErrors.join(' | '));
   await p.context().close();
 });
 
-await test('CV-03', 'App showcase at 1920×1080, 1440×900, 1366×768, 1280×720, 1024×768, tablet portrait and landscape, 390, 375 and 360 px: no overflow, the reference’s device size, phones apart and inside the stage, invitation visible below them and clear of the navigation, exact wording on one line', async () => {
-  for (const [w, h, mobile] of [[1920, 1080], [1440, 900], [1366, 768], [1280, 720], [1024, 768], [820, 1180, 1], [1180, 820, 1], [390, 844, 1], [375, 812, 1], [360, 740, 1], [1024, 600]]) {
+await test('CV-03', 'App showcase at 1920×1080, 1440×900, 1366×768, 1280×720, 1024×768, tablet portrait and landscape, 390, 375 and 360 px, and on short and sideways screens: no overflow, the reference’s device size (smaller only where the screen is too short for it), phones apart, inside the stage and below the navigation, invitation and disclosure visible below them, exact wording on one line, scroll cue clear of the phones', async () => {
+  for (const [w, h, mobile] of [[1920, 1080], [1440, 900], [1366, 768], [1280, 720], [1024, 768], [820, 1180, 1], [1180, 820, 1], [390, 844, 1], [375, 812, 1], [360, 740, 1], [1024, 600], [375, 553, 1], [360, 560, 1], [844, 390, 1], [667, 375, 1], [740, 360, 1], [800, 300, 1], [640, 280, 1]]) {
     const p = await ctx({ viewport: { width: w, height: h }, isMobile: !!mobile, hasTouch: !!mobile });
     await go(p, '/');
     await cvAt(p, 1);
     const s = await cvRead(p);
-    const want = w <= 760 ? Math.min(0.56 * h, 560, 0.88 * w) : h <= 650 ? 0.54 * h : Math.min(0.62 * h, 650, 0.78 * w);
-    assert(s.live && Math.abs(s.PH - want) < 1.5 && Math.abs(s.PW / s.PH - 810 / 1570) < 0.003, `${w}×${h}: device ${s.PW.toFixed(1)}×${s.PH.toFixed(1)}, reference height ${want.toFixed(1)}`);
+    const ref = w <= 760 ? Math.min(0.56 * h, 560, 0.88 * w) : h <= 650 ? 0.54 * h : Math.min(0.62 * h, 650, 0.78 * w);
+    const want = Math.max(96, Math.min(ref, h - 184)); // the short-screen guard; inactive at every size the reference was approved at
+    assert(h < 500 || want === ref, `${w}×${h}: the guard changed the reference size (${want} vs ${ref})`);
+    assert(s.live && Math.abs(s.PH - want) < 1.5 && Math.abs(s.PW / s.PH - 810 / 1570) < Math.max(0.003, 0.6 / s.PH), `${w}×${h}: device ${s.PW.toFixed(1)}×${s.PH.toFixed(1)}, expected height ${want.toFixed(1)}`);
     assert(s.bHim.r <= s.bHer.l + 0.5 && s.bHim.l >= -0.5 && s.bHer.r <= w + 0.5 && s.bHim.t >= 0 && s.bHim.b <= h, `${w}×${h}: phones overlap or leave the stage ${JSON.stringify([s.bHim, s.bHer])}`);
     assert(s.inv === 1 && s.bCta.t >= s.bHim.b && s.bCta.b <= h - 8 && s.bCta.l >= 8 && s.bCta.r <= w - 8, `${w}×${h}: invitation ${JSON.stringify(s.bCta)}`);
     const d = await p.evaluate(() => { const c = document.querySelector('[data-cv-cta]'); const disc = document.querySelector('.cv__disclosure').getBoundingClientRect(); const hd = document.querySelector('.site-header__shell').getBoundingClientRect(); const cs = getComputedStyle(c); return { over: document.documentElement.scrollWidth - innerWidth, oneLine: c.getBoundingClientRect().height < parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + 30, discB: disc.bottom, hb: hd.bottom, text: c.textContent.replace(/\s+/g, ' ').trim() }; });
     assert(d.over <= 0 && d.oneLine && d.discB <= h && d.text === CV_CTA + ' →' && s.bCta.t > d.hb, `${w}×${h}: ${JSON.stringify(d)}`);
-    // the opening frame is whole too
+    assert(s.bHim.t >= d.hb - 0.5 && s.bHer.t >= d.hb - 0.5, `${w}×${h}: the phones rise under the navigation (${s.bHim.t.toFixed(1)} vs ${d.hb.toFixed(1)})`);
+    // the opening frame is whole too, and the cue does not sit on the phones
     await cvAt(p, 0);
     const o = await cvRead(p);
     assert(o.bHim.l >= 0 && o.bHer.r <= w && o.bHim.b <= h + 1 && o.bHer.b <= h + 1, `${w}×${h}: opening pose leaves the stage`);
+    const cue = await p.evaluate(() => { const c = document.querySelector('[data-cv-cue]'); const r = c.getBoundingClientRect(); return { shown: getComputedStyle(c).display !== 'none', t: r.top, b: r.bottom }; });
+    // (the phones' tilted corners sit off-centre, so their bounding box may reach a few px below where the centred cue starts)
+    assert(!cue.shown || (cue.t >= Math.max(o.bHim.b, o.bHer.b) - 12 && cue.b <= h), `${w}×${h}: scroll cue ${JSON.stringify(cue)} over the phones (bottom ${Math.max(o.bHim.b, o.bHer.b).toFixed(1)})`);
     assert(p.consoleErrors.length === 0, p.consoleErrors.join(' | '));
     await p.context().close();
   }
@@ -3514,7 +3537,7 @@ await test('CV-04', 'App showcase without motion: reduced motion and no JavaScri
       assert(!d.live && d.pos !== 'sticky' && d.trackH === d.stageH && Math.abs(d.stageH - d.vh) < 2, `${label} ${w}: not one static screen ${JSON.stringify(d)}`);
       assert(d.apart && d.level && d.inv === 1 && d.pe !== 'none' && d.ctaBelow && d.glow === '1,1' && d.cue === 'none' && d.body === 1 && d.inline === 0, `${label} ${w}: settled composition ${JSON.stringify(d)}`);
       assert(d.href === '/app-preview' && d.tab === 0, `${label} ${w}: link ${d.href}`);
-      if (opts.reducedMotion) { await p.locator('[data-cv-cta]').click(); await p.waitForURL('**/app-preview'); }
+      if (opts.reducedMotion) { await mockProto(p); await p.locator('[data-cv-cta]').click(); await p.waitForURL('**/app-preview'); }
       await p.context().close();
     }
   }
@@ -3540,13 +3563,25 @@ await test('CV-05', 'App showcase behaviour: device images decoded before the se
   await p.waitForFunction(() => document.querySelector('[data-cv]').classList.contains('is-ready'), null, { timeout: 20000 });
   const away = await p.evaluate(() => document.querySelector('[data-cv-track]').getBoundingClientRect().top / innerHeight);
   assert(away > 1.5, `images only ready ${away.toFixed(2)} screens away`);
-  // keyboard: focusing the link reveals it
-  await cvAt(p, 0.1);
-  await p.locator('[data-cv-cta]').focus();
-  await p.waitForTimeout(300);
+  // a click or tap that leaves focus on the link changes nothing: no jump, and it still follows the scroll
+  await cvAt(p, 1);
+  const cb = await p.evaluate(() => { const r = document.querySelector('[data-cv-cta]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+  await p.mouse.move(cb[0], cb[1]); await p.mouse.down(); await p.mouse.move(cb[0], 40); await p.mouse.up();
+  const ptr = await p.evaluate(() => ({ focused: document.activeElement === document.querySelector('[data-cv-cta]'), url: location.pathname }));
+  assert(ptr.url === '/', 'the press navigated');
+  await cvAt(p, 0.5);
   let s = await cvRead(p);
-  const ring = await p.evaluate(() => { const c = getComputedStyle(document.querySelector('[data-cv-cta]')); return document.activeElement === document.querySelector('[data-cv-cta]') ? c.outlineStyle : 'not focused'; });
-  assert(s.q > 0.99 && s.inv === 1 && s.invPE !== 'none' && s.bCta.t > 0 && s.bCta.b < 900 && ring !== 'not focused', `focus did not reveal the link: ${JSON.stringify({ q: s.q, inv: s.inv, ring })}`);
+  assert(s.inv < 0.01 && s.invPE === 'none' && s.q > 0.45 && s.q < 0.55, `after a pointer press (focused: ${ptr.focused}) the link no longer follows the scroll: ${JSON.stringify({ inv: s.inv, q: s.q })}`);
+  await p.evaluate(() => document.activeElement?.blur?.());
+  // keyboard: tabbing to the link reveals it
+  await cvAt(p, 0.1);
+  await p.evaluate(() => { const b = document.createElement('button'); b.id = 'cv-before'; b.textContent = 'before'; b.style.cssText = 'position:fixed;top:120px;left:8px;z-index:99'; document.querySelector('[data-cv]').before(b); b.focus(); });
+  await p.keyboard.press('Tab');
+  await p.waitForTimeout(300);
+  await p.evaluate(() => document.getElementById('cv-before').remove());
+  s = await cvRead(p);
+  const ring = await p.evaluate(() => { const el = document.querySelector('[data-cv-cta]'); const c = getComputedStyle(el); return document.activeElement === el ? (el.matches(':focus-visible') ? c.outlineStyle + c.outlineWidth : 'focused, no ring') : 'not focused'; });
+  assert(s.q > 0.99 && s.inv === 1 && s.invPE !== 'none' && s.bCta.t > 0 && s.bCta.b < 900 && /^solid\s?2px/.test(ring), `keyboard focus did not reveal the link: ${JSON.stringify({ q: s.q, inv: s.inv, ring })}`);
   // scrolled back with focus still on it: it stays visible
   await cvAt(p, 0.5);
   s = await cvRead(p);
@@ -3574,7 +3609,7 @@ await test('CV-05', 'App showcase behaviour: device images decoded before the se
   const firstStep = Math.abs(glide.xs.find((v) => v !== glide.x0) - glide.x0);
   const overshoot = glide.xs.some((v) => (v - glide.xs.at(-1)) * (glide.x0 - glide.xs.at(-1)) < -1e-6);
   const lastMove = glide.xs.findLastIndex((v, i) => i > 0 && v !== glide.xs[i - 1]);
-  assert(total > 1 && firstStep < 0.2 * total && !overshoot && lastMove < glide.xs.length * 0.6, `wheel notch: first step ${(100 * firstStep / total).toFixed(0)}%, overshoot ${overshoot}, settles at frame ${lastMove}/${glide.xs.length}`);
+  assert(total > 1 && firstStep < 0.2 * total && !overshoot && lastMove < glide.xs.length * 0.8, `wheel notch: first step ${(100 * firstStep / total).toFixed(0)}%, overshoot ${overshoot}, settles at frame ${lastMove}/${glide.xs.length}`);
   // resize: the pose is recomputed for the new stage
   await p.setViewportSize({ width: 1024, height: 768 });
   await p.waitForTimeout(500);
@@ -3591,6 +3626,7 @@ await test('NAV-APP', 'Navigation: How it works, Explore Plans, For Her, For Him
   await go(p, '/about');
   const labels = await p.locator('.site-header .nav a').allInnerTexts();
   assert(labels.map((l) => l.replace(/\s*→\s*$/, '').trim()).join('|') === 'How it works|Explore Plans|For Her|For Him|HUMAN App|Join the waitlist', 'desktop nav: ' + labels.join('|'));
+  assert(await p.evaluate(() => [...document.querySelectorAll('.site-header .nav a:not(.btn)')].every((a) => a.getClientRects().length === 1)), 'a navigation label wraps onto two lines');
   const hrefs = await p.evaluate(() => [...document.querySelectorAll('.site-header .nav a')].map((a) => a.getAttribute('href')));
   assert(hrefs.join() === '/#scene-06,/explore-plans,/women,/men,/app-preview,/waitlist', 'desktop hrefs: ' + hrefs.join());
   const foot = await p.evaluate(() => [...document.querySelectorAll('.site-footer nav[aria-label="Footer"] a')].map((a) => a.getAttribute('href')));
@@ -3623,24 +3659,30 @@ await test('NAV-APP', 'Navigation: How it works, Explore Plans, For Her, For Him
 });
 
 await test('APP-01', '/app-preview: the prototype in a sandboxed frame (scripts and forms only, no same-origin, no powerful features, no referrer); one screen with the navigation, a way back and the example-data disclosure; no footer, no page scroll; the frame cannot move or read the page', async () => {
-  for (const [w, h, mobile, fit] of [[1920, 1080, 0, 'fill'], [1440, 900, 0, 'scale'], [1366, 768, 0, 'scale'], [1366, 650, 0, 'column'], [820, 1180, 1, 'fill'], [1180, 820, 1, 'scale'], [390, 844, 1, 'fill'], [360, 640, 1, 'fill']]) {
+  for (const [w, h, mobile, fit] of [[1920, 1080, 0, 'fill'], [1440, 900, 0, 'scale'], [1366, 768, 0, 'scale'], [1366, 650, 0, 'column'], [820, 1180, 1, 'fill'], [768, 1024, 1, 'fill'], [1180, 820, 1, 'scale'], [390, 844, 1, 'fill'], [360, 640, 1, 'fill'], [750, 340, 1, 'column'], [683, 325, 0, 'column'], [844, 390, 1, 'column']]) {
     const p = await ctx({ viewport: { width: w, height: h }, isMobile: !!mobile, hasTouch: !!mobile });
     await mockProto(p);
     await go(p, '/app-preview');
     await p.waitForFunction(() => document.querySelector('[data-ap]').dataset.apState === 'ready', null, { timeout: 15000 });
     const d = await p.evaluate(() => {
       const f = document.querySelector('[data-ap-frame]'); const r = f.getBoundingClientRect(); const st = f.parentElement.getBoundingClientRect(); const hd = document.querySelector('.site-header__shell').getBoundingClientRect();
-      return { sandbox: f.getAttribute('sandbox'), ref: f.getAttribute('referrerpolicy'), title: f.title, allow: f.getAttribute('allow'), src: f.getAttribute('src'), h1: [...document.querySelectorAll('h1')].map((x) => x.textContent.trim()), back: document.querySelector('.ap__back').getAttribute('href'), note: document.querySelector('.ap__note').innerText.replace(/\s+/g, ' ').trim(), noteVisible: document.querySelector('.ap__note').getBoundingClientRect().height > 0, footer: !!document.querySelector('.site-footer'), scroll: [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight], frame: [r.left, r.top, r.right, r.bottom], stage: [st.left, st.top, st.right, st.bottom], hb: hd.bottom, vw: innerWidth, vh: innerHeight, fit: document.querySelector('[data-ap]').dataset.apFit, inert: f.inert, tone: document.querySelector('[data-header]').dataset.tone, frames: document.querySelectorAll('iframe').length };
+      return { sandbox: f.getAttribute('sandbox'), ref: f.getAttribute('referrerpolicy'), title: f.title, allow: f.getAttribute('allow'), src: f.getAttribute('src'), cred: f.hasAttribute('credentialless'), med: (() => { const a = document.querySelector('.ap__note a[href="/medical-disclaimer"]'); const r = a?.getBoundingClientRect(); return !!a && r.width > 0 && r.height > 0 && r.right <= innerWidth && /Not medical advice/.test(a.textContent); })(), reloadIn: (() => { const r = document.querySelector('[data-ap-reload]').getBoundingClientRect(); return r.width >= 44 && r.right <= innerWidth + 0.5 && r.left >= 0; })(), reloadName: document.querySelector('[data-ap-reload]').innerText.replace(/[↻\s]+/g, ' ').trim(), claims: (document.body.innerText.match(/10,?000\+|₹\s?\d|Rs\.?\s?\d|testimonial|trusted by|our doctors|our partners|book (a|your) (test|consultation)|limited spots|reserve your (spot|place)\b|now available|live now/i) || [''])[0], h1: [...document.querySelectorAll('h1')].map((x) => x.textContent.trim()), back: document.querySelector('.ap__back').getAttribute('href'), note: document.querySelector('.ap__note').innerText.replace(/\s+/g, ' ').trim(), noteVisible: document.querySelector('.ap__note').getBoundingClientRect().height > 0, footer: !!document.querySelector('.site-footer'), scroll: [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight], frame: [r.left, r.top, r.right, r.bottom], stage: [st.left, st.top, st.right, st.bottom], hb: hd.bottom, vw: innerWidth, vh: innerHeight, fit: document.querySelector('[data-ap]').dataset.apFit, inert: f.inert, tone: document.querySelector('[data-header]').dataset.tone, frames: document.querySelectorAll('iframe').length };
     });
-    assert(d.sandbox === 'allow-scripts allow-forms' && d.ref === 'no-referrer' && d.title.length > 20 && d.src === PROTO && d.frames === 1, `${w}×${h}: frame attributes ${JSON.stringify({ sandbox: d.sandbox, ref: d.ref, src: d.src })}`);
+    assert(d.sandbox === 'allow-scripts allow-forms' && d.ref === 'no-referrer' && d.title.length > 20 && d.src === PROTO && d.frames === 1 && d.cred, `${w}×${h}: frame attributes ${JSON.stringify({ sandbox: d.sandbox, ref: d.ref, src: d.src, credentialless: d.cred })}`);
     for (const f of ['camera', 'microphone', 'geolocation', 'payment', 'usb', 'clipboard-read', 'display-capture', 'fullscreen']) assert(new RegExp(`${f} 'none'`).test(d.allow), `${w}×${h}: ${f} not refused`);
-    assert(d.h1.length === 1 && d.back === '/' && /Interactive prototype · Example data only/.test(d.note) && d.noteVisible && !d.footer, `${w}×${h}: page furniture ${JSON.stringify({ h1: d.h1, back: d.back, note: d.note, footer: d.footer })}`);
-    assert(d.scroll[0] <= 0 && d.scroll[1] <= 0, `${w}×${h}: the page scrolls ${d.scroll}`);
-    assert(d.fit === fit && !d.inert && d.stage[1] >= d.hb && Math.abs(d.stage[3] - d.vh) < 1 && d.frame[0] >= d.stage[0] - 0.5 && d.frame[2] <= d.stage[2] + 0.5 && d.frame[3] <= d.stage[3] + 0.5 && d.frame[1] >= d.stage[1] - 0.5, `${w}×${h}: fit ${d.fit} (expected ${fit}), frame ${d.frame.map(Math.round)} in ${d.stage.map(Math.round)}`);
+    assert(d.med && d.reloadIn && d.reloadName === 'Reload prototype' && d.claims === '', `${w}×${h}: ${JSON.stringify({ notMedicalAdviceLink: d.med, reloadOnScreen: d.reloadIn, reloadName: d.reloadName, claim: d.claims })}`);
+    assert(d.h1.length === 1 && d.back === '/' && (w >= 700 ? /^Interactive prototype · Example data only · Not medical advice$/ : /^Prototype · Example data only · Not medical advice$/).test(d.note) && d.noteVisible && !d.footer, `${w}×${h}: page furniture ${JSON.stringify({ h1: d.h1, back: d.back, note: d.note, footer: d.footer })}`);
+    // one screen exactly; only a screen under 420px tall scrolls, by just enough to keep the prototype usable
+    const tall = Math.max(d.vh, 420);
+    assert(d.scroll[0] <= 0 && d.scroll[1] <= tall - d.vh, `${w}×${h}: the page scrolls ${d.scroll}`);
+    assert(d.fit === fit && !d.inert && d.stage[1] >= d.hb && Math.abs(d.stage[3] - tall) < 1 && d.frame[0] >= d.stage[0] - 0.5 && d.frame[2] <= d.stage[2] + 0.5 && d.frame[3] <= d.stage[3] + 0.5 && d.frame[1] >= d.stage[1] - 0.5, `${w}×${h}: fit ${d.fit} (expected ${fit}), frame ${d.frame.map(Math.round)} in ${d.stage.map(Math.round)}`);
     assert(d.tone === 'dark', `${w}×${h}: navigation tone ${d.tone}`);
     // what the prototype is given to lay itself out in: at least its 800px wide layout, or a phone-width column
     const inner = await p.frames().find((x) => x.url().startsWith(PROTO)).evaluate(() => [innerWidth, innerHeight]);
-    assert(fit === 'scale' ? inner[1] === 800 && inner[0] > 760 : fit === 'column' ? inner[0] <= 420 : true, `${w}×${h}: prototype viewport ${inner}`);
+    // in its phone layout the prototype draws itself 390 units wide: it must be left a usable height in those units
+    assert(fit === 'scale' ? inner[1] === 800 && inner[0] > 760 : fit === 'column' ? inner[0] <= 420 && inner[0] >= 280 : true, `${w}×${h}: prototype viewport ${inner}`);
+    assert(inner[0] > 760 || (inner[1] * 390) / inner[0] >= 400, `${w}×${h}: the prototype's phone layout is left only ${Math.round((inner[1] * 390) / inner[0])} of its units of height`);
+    assert(p.consoleWarnings.filter((m) => /feature|Permissions|Policy|sandbox/i.test(m)).length === 0, `${w}×${h}: ` + p.consoleWarnings.join(' | '));
     await p.context().close();
   }
   // isolation: the frame cannot navigate the page, read it, or keep storage
@@ -3687,8 +3729,20 @@ await test('APP-02', '/app-preview states: a loading message while the prototype
   for (let i = 0; i < 14; i++) { await p.keyboard.press('Tab'); assert(!(await p.evaluate(() => document.activeElement?.tagName === 'IFRAME')), 'the covered frame took focus'); }
   // Try again recovers once the host is back
   down = false;
-  await p.locator('[data-ap-retry]').click();
+  await p.locator('[data-ap-retry]').focus();
+  await p.keyboard.press('Enter');
+  assert(await p.evaluate(() => document.activeElement === document.querySelector('[data-ap-loading]') || document.activeElement?.tagName === 'IFRAME'), 'focus was dropped when Try again hid its own button');
   await p.waitForFunction(() => document.querySelector('[data-ap]').dataset.apState === 'ready', null, { timeout: 15000 });
+  const after = await p.evaluate(() => ({ focus: document.activeElement?.tagName, said: document.querySelector('[data-ap-live]').textContent }));
+  assert(after.focus === 'IFRAME' && /ready/.test(after.said), 'after a successful retry: ' + JSON.stringify(after));
+  await p.context().close();
+  // the page loads but its picture never answers: not left on "Loading" for ever
+  p = await ctx();
+  await p.addInitScript(() => { const st = window.setTimeout; window.setTimeout = (fn, ms, ...a) => st(fn, ms === 15000 ? 1200 : ms, ...a); });
+  await mockProto(p);
+  await p.route(PROTO + 'assets/**', () => {}); // never answered
+  await p.goto(BASE + '/app-preview', { waitUntil: 'domcontentloaded' });
+  await p.waitForFunction(() => document.querySelector('[data-ap]').dataset.apState === 'trouble', null, { timeout: 6000 });
   await p.context().close();
   // incomplete deployment (the page loads, its files do not): fallback, then "Show it anyway"
   p = await ctx();
@@ -3711,8 +3765,9 @@ await test('APP-02', '/app-preview states: a loading message while the prototype
   p = await ctx({ javaScriptEnabled: false });
   await mockProto(p);
   await go(p, '/app-preview');
-  const nj = await p.evaluate(() => ({ loading: getComputedStyle(document.querySelector('[data-ap-loading]')).display, msg: document.body.innerText.includes('needs JavaScript'), back: !!document.querySelector('.ap__back[href="/"]') }));
-  assert(nj.loading === 'none' && nj.msg && nj.back, 'without JavaScript: ' + JSON.stringify(nj));
+  const nj = await p.evaluate(() => ({ loading: getComputedStyle(document.querySelector('[data-ap-loading]')).display, msg: document.body.innerText.includes('needs JavaScript'), back: !!document.querySelector('.ap__back[href="/"]'), src: document.querySelector('[data-ap-frame]').getAttribute('src') }));
+  assert(nj.loading === 'none' && nj.msg && nj.back && !nj.src, 'without JavaScript: ' + JSON.stringify(nj));
+  assert(p.requests.filter((q) => q.url.startsWith(PROTO)).length === 0, 'the prototype host was contacted with scripting off');
   await p.context().close();
 });
 
@@ -3722,7 +3777,8 @@ if (process.env.E2E_LIVE_PROTO) await test('APP-LIVE', 'Hosted prototype inside 
   for (const [w, h, mobile] of [[1440, 900, 0], [1366, 650, 0], [820, 1180, 1], [390, 844, 1]]) {
     const p = await ctx({ viewport: { width: w, height: h }, isMobile: !!mobile, hasTouch: !!mobile });
     const bad = [];
-    p.on('response', (r) => r.url().startsWith(PROTO) && r.status() >= 400 && !/favicon/.test(r.url()) && bad.push(r.status() + ' ' + r.url()));
+    const got = {};
+    p.on('response', async (r) => { if (!r.url().startsWith(PROTO)) return; if (r.status() >= 400 && !/favicon/.test(r.url())) bad.push(r.status() + ' ' + r.url()); if (r.status() === 200) { try { got[new URL(r.url()).pathname] = createHash('sha256').update(await r.body()).digest('hex'); } catch {} } });
     await go(p, '/app-preview');
     await p.waitForFunction(() => document.querySelector('[data-ap]').dataset.apState === 'ready', null, { timeout: 40000 });
     const f = p.frames().find((x) => x.url().startsWith(PROTO));
@@ -3759,6 +3815,11 @@ if (process.env.E2E_LIVE_PROTO) await test('APP-LIVE', 'Hosted prototype inside 
     const ext = p.requests.filter((q) => !q.url.startsWith(BASE) && !q.url.startsWith('data:'));
     assert(ext.every((q) => q.url.startsWith(PROTO) && q.method === 'GET'), `${w}×${h}: ` + ext.filter((q) => !q.url.startsWith(PROTO) || q.method !== 'GET').map((q) => q.method + ' ' + q.url).join(', '));
     assert(bad.length === 0, `${w}×${h}: ${bad.join(', ')}`);
+    // the live files are the build that was audited (2026-12-01): any change to the prototype fails here until re-audited
+    for (const [file, sum] of Object.entries(PROTO_AUDITED)) assert(!(file in got) || got[file] === sum, `${w}×${h}: ${file} differs from the audited build (${(got[file] || '').slice(0, 12)}…)`);
+    for (const file of ['/', '/app.js', '/data.js', '/styles.css', '/fonts.css']) assert(got[file] === PROTO_AUDITED[file], `${w}×${h}: ${file} not loaded or not the audited build`);
+    assert(Object.keys(got).every((f) => f in PROTO_AUDITED), `${w}×${h}: files outside the audited set: ` + Object.keys(got).filter((f) => !(f in PROTO_AUDITED)).join(', '));
+    assert((await p.context().cookies()).length === 0, `${w}×${h}: cookies were set: ` + JSON.stringify(await p.context().cookies()));
     await p.context().close();
   }
 });

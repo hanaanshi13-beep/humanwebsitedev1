@@ -69,8 +69,9 @@ function convergence(sec: HTMLElement) {
           if (im.naturalWidth) await im.decode();
         }),
       );
-      // a picture that failed to load stays hidden (no broken-image mark); the stage and the link still work
-      images.forEach((im) => !im.naturalWidth && (im.style.visibility = 'hidden'));
+      // a picture that failed to load hides its whole phone (no broken-image mark, no empty shadow); the stage and
+      // the link still work
+      images.forEach((im) => im.closest('[data-cv-phone]')!.classList.toggle('is-missing', !im.naturalWidth));
       sec.classList.add('is-ready');
     })());
 
@@ -107,8 +108,10 @@ function convergence(sec: HTMLElement) {
     const a = step(p, T.rise);
     const s = step(p, T.part);
     const l = step(p, T.light);
-    // a focused link is never hidden: keyboard users always see what they are on
-    const c = document.activeElement === cta ? 1 : step(p, T.cta);
+    // a link focused from the keyboard is never hidden: keyboard users always see what they are on. (A link that
+    // merely keeps focus after a click or tap follows the scroll like everything else.)
+    const held = document.activeElement === cta && cta.matches(':focus-visible');
+    const c = held ? 1 : step(p, T.cta);
 
     // the reference's separation: from a slight overlap to half a phone plus a gap, never past a quarter of the stage
     const from = PW * START.overlap;
@@ -131,7 +134,7 @@ function convergence(sec: HTMLElement) {
     invite.style.transform = `translate(-50%,${((1 - c) * 17).toFixed(2)}px)`;
     invite.style.pointerEvents = c > CTA_LIVE ? 'auto' : 'none';
     shine.style.transform = `translateX(${(-115 + 230 * step(p, T.shine)).toFixed(2)}%)`;
-    cue.style.opacity = (1 - step(p, T.cue)).toFixed(3);
+    cue.style.opacity = held ? '0' : (1 - step(p, T.cue)).toFixed(3);
   }
 
   function frame(now: number, force = false) {
@@ -235,24 +238,37 @@ function convergence(sec: HTMLElement) {
 
   // Keyboard: the link is always in the tab order. If focus reaches it before it has been revealed, the page moves
   // to the end of the film so it is on screen; it then stays visible for as long as it has focus.
+  // Only keyboard focus does this: a click or tap never moves the page, and neither does the window regaining focus.
+  let windowLeft = false;
   cta.addEventListener('focus', () => {
-    if (!active) return;
+    const returning = windowLeft;
+    windowLeft = false;
+    if (!active || !cta.matches(':focus-visible')) return;
     readTop();
-    if (clamp(-top / travel) < 0.95) {
+    if (!returning && clamp(-top / travel) < 0.95) {
       window.scrollTo({ top: window.scrollY + top + travel, behavior: 'instant' as ScrollBehavior });
       near = true;
     }
     pose();
   });
-  cta.addEventListener('blur', () => pose());
+  cta.addEventListener('blur', () => {
+    windowLeft = !document.hasFocus();
+    pose();
+  });
+  // returning with Back (the page restored as it was left): redraw for where the page now is
+  window.addEventListener('pageshow', (e) => e.persisted && pose());
 
-  // fetch and decode the images well before the section arrives (about three screens ahead)
-  new IntersectionObserver(
+  // fetch and decode the images well before the section arrives, from either direction (about three screens ahead)
+  const ahead = new IntersectionObserver(
     (entries) => {
-      if (entries.some((e) => e.isIntersecting)) prepare();
+      if (entries.some((e) => e.isIntersecting)) {
+        ahead.disconnect();
+        prepare();
+      }
     },
-    { rootMargin: '0px 0px 300% 0px' },
-  ).observe(sec);
+    { rootMargin: '300% 0px 300% 0px' },
+  );
+  ahead.observe(sec);
   new IntersectionObserver(
     (entries) => {
       const was = near;
