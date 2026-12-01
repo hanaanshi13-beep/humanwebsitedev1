@@ -1,5 +1,5 @@
 ---
-import { NAV, LEGAL, CONTACT_EMAIL } from '../data/site';
+import { FOOTER_NAV, LEGAL, CONTACT_EMAIL } from '../data/site';
 ---
 
 <footer class="site-footer">
@@ -16,7 +16,7 @@ import { NAV, LEGAL, CONTACT_EMAIL } from '../data/site';
         <h2>Explore</h2>
         <ul>
           <li><a href="/">Home</a></li>
-          {NAV.map((n) => <li><a href={n.href}>{n.label}</a></li>)}
+          {FOOTER_NAV.map((n) => <li><a href={n.href}>{n.label}</a></li>)}
           <li><a href="/waitlist">Waitlist</a></li>
         </ul>
       </nav>

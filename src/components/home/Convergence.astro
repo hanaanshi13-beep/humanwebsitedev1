@@ -1,0 +1,418 @@
+---
+// THE CONVERGENCE — the HUMAN app showcase (approved design: Luminous Edition V04).
+// Sits between "A look at what we're building" and the final invitation. Two approved device images (Rohan left,
+// Ananya right) start close together and angled; as the visitor scrolls they rise, separate and straighten while
+// the teal and ruby studio light comes up, then the champagne call to action appears. Scrolling back reverses it.
+//
+// The styles below are the approved reference's (HUMAN_The_Convergence_Luminous.html: base, refined stage v02 and
+// Luminous v04, resolved into their final cascade), scoped to this section. Colours, gradients, sizes and
+// breakpoints are the reference's own: do not retune them here without a design decision.
+//
+//   live    JavaScript on and motion allowed: a 260svh track with a pinned 100svh stage, driven by
+//           src/scripts/convergence.ts (transform and opacity only)
+//   static  reduced motion, or no JavaScript: one 100svh stage showing the settled composition and the link
+//
+// The phones are pictures, not controls. The only interactive element is the link to /app-preview.
+import himPng from '../../assets/convergence/HUMAN_HIM_device_refined.png';
+import herPng from '../../assets/convergence/HUMAN_HER_device_refined.png';
+// Lossless WebP copies of the two approved PNGs (pixel-identical, about a third smaller). The PNGs are the fallback.
+import himWebp from '../../assets/convergence/HUMAN_HIM_device_refined.webp';
+import herWebp from '../../assets/convergence/HUMAN_HER_device_refined.webp';
+
+const phones = [
+  { id: 'him', png: himPng, webp: himWebp, alt: 'Rohan’s HUMAN prototype home screen, shown on a phone, with example data.' },
+  { id: 'her', png: herPng, webp: herWebp, alt: 'Ananya’s HUMAN prototype home screen, shown on a phone, with example data.' },
+];
+---
+
+<section class="cv" id="app-showcase" aria-label="HUMAN app prototype showcase" data-cv>
+  <div class="cv__track" data-cv-track>
+    <div class="cv__stage" data-cv-stage data-nav-tone="dark">
+      <div class="cv__ambient" aria-hidden="true"></div>
+      <div class="cv__glow cv__glow--teal" data-cv-glow aria-hidden="true"></div>
+      <div class="cv__glow cv__glow--wine" data-cv-glow aria-hidden="true"></div>
+      <div class="cv__grain" aria-hidden="true"></div>
+
+      <div class="cv__devices">
+        {
+          phones.map((p) => (
+            <div class={`cv__phone cv__phone--${p.id}`} data-cv-phone={p.id}>
+              <div class="cv__phone-body">
+                <picture>
+                  <source srcset={p.webp.src} type="image/webp" />
+                  <img src={p.png.src} alt={p.alt} width="810" height="1570" loading="lazy" decoding="async" draggable="false" data-nav-tone="dark" />
+                </picture>
+              </div>
+            </div>
+          ))
+        }
+      </div>
+
+      <div class="cv__invite" data-cv-invite>
+        <a class="cv__cta" href="/app-preview" data-cv-cta>
+          <span class="cv__shine" data-cv-shine aria-hidden="true"></span>Use the HUMAN app prototype yourself <span class="cv__arrow" aria-hidden="true">→</span>
+        </a>
+        <p class="cv__disclosure">Interactive prototype · Example data only</p>
+      </div>
+
+      <div class="cv__cue" data-cv-cue aria-hidden="true">Scroll to reveal<span>↓</span></div>
+    </div>
+  </div>
+</section>
+
+<script is:inline>
+  // Decided while the page is read, so the section has its final height from the first frame (no layout shift when
+  // the module below starts). If that module never runs, the static composition returns once the page has loaded.
+  (function () {
+    var s = document.getElementById('app-showcase');
+    if (s && document.documentElement.classList.contains('js-motion')) {
+      s.classList.add('is-live');
+      window.addEventListener('load', function () {
+        if (!s.hasAttribute('data-cv-live')) s.classList.remove('is-live');
+      });
+    }
+  })();
+</script>
+
+<script>
+  import '../../scripts/convergence.ts';
+</script>
+
+<style>
+  .cv {
+    --cv-phone-h: min(62svh, 650px, 78vw);
+    --cv-phone-w: calc(var(--cv-phone-h) * 810 / 1570);
+    --cv-top: 44%;
+    --cv-invite-gap: 23px;
+    /* where each phone settles: half a phone plus a small gap from the centre, never past a quarter of the stage */
+    --cv-sep: min(calc(var(--cv-phone-w) * 0.5 + clamp(12px, 2.7vw, 32px)), 25vw);
+    position: relative;
+    color: #f2eee5;
+  }
+
+  /* ---- static (default): one screen, the settled composition ---- */
+  .cv__stage {
+    position: relative;
+    height: 100vh;
+    height: 100svh;
+    overflow: hidden;
+    isolation: isolate;
+    display: grid;
+    place-items: center;
+    background: linear-gradient(130deg, #0a2025 0%, #11191e 36%, #21151e 69%, #261218 100%);
+  }
+  /* ---- live: a pinned stage inside a 260svh track (160svh of travel) ---- */
+  .cv.is-live .cv__track {
+    position: relative;
+    height: 260vh;
+    height: 260svh;
+  }
+  .cv.is-live .cv__stage {
+    position: sticky;
+    top: 0;
+  }
+
+  /* ---- the Luminous V04 room: independent layers, so the light can rise on its own ---- */
+  .cv__ambient {
+    position: absolute;
+    inset: 0;
+    z-index: -4;
+    pointer-events: none;
+    background:
+      radial-gradient(ellipse 43% 44% at 50% 13%, #c7b1a41b, transparent 100%),
+      radial-gradient(ellipse 59% 20% at 50% 79%, #baa58a16, transparent 100%),
+      linear-gradient(180deg, #07090d0b, transparent 42%, #05070b45 100%);
+  }
+  .cv__glow {
+    position: absolute;
+    inset: 0;
+    z-index: -3;
+    pointer-events: none;
+  }
+  .cv.is-live .cv__glow {
+    will-change: opacity;
+  }
+  .cv__glow--teal {
+    background:
+      radial-gradient(ellipse 33% 56% at 22% 59%, #4a9e9a90 0%, #2b74799c 23%, #17526070 50%, transparent 100%),
+      radial-gradient(ellipse 57% 88% at 7% 76%, #237d8090 0%, #1d555b70 45%, transparent 100%),
+      radial-gradient(ellipse 48% 11% at 32% 75%, #78b4ad26, transparent 100%);
+  }
+  .cv__glow--wine {
+    background:
+      radial-gradient(ellipse 34% 59% at 79% 38%, #b2566d83 0%, #863d54a0 26%, #59223877 57%, transparent 100%),
+      radial-gradient(ellipse 57% 81% at 96% 21%, #8c354f90 0%, #64293e69 45%, transparent 100%),
+      radial-gradient(ellipse 44% 11% at 68% 75%, #d6988e20, transparent 100%);
+  }
+  /* fine film grain, not a visible repeating grid */
+  .cv__grain {
+    position: absolute;
+    inset: 0;
+    z-index: -2;
+    pointer-events: none;
+    opacity: 0.095;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.91' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' opacity='.27' filter='url(%23n)'/%3E%3C/svg%3E");
+    background-size: 180px 180px;
+  }
+  .cv__stage::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: radial-gradient(ellipse 88% 89% at 50% 46%, transparent 47%, #07090d2b 79%, #03050880 100%);
+  }
+
+  /* ---- the two approved device images ---- */
+  .cv__devices {
+    position: absolute;
+    left: 50%;
+    top: var(--cv-top);
+    width: 0;
+    height: 0;
+    perspective: 1500px;
+    perspective-origin: 50% 50%;
+  }
+  /* light pools underneath the devices, behind the unchanged transparent artwork */
+  .cv__devices::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: calc(var(--cv-phone-h) * 0.49);
+    width: min(76vw, 950px);
+    height: calc(var(--cv-phone-h) * 0.2);
+    transform: translate(-50%, -35%);
+    background:
+      radial-gradient(ellipse 34% 49% at 29% 50%, #75c4bc26, transparent 100%),
+      radial-gradient(ellipse 34% 49% at 71% 50%, #db829426, transparent 100%);
+    -webkit-mask-image: radial-gradient(ellipse 50% 50% at center, #000 35%, transparent 100%);
+    mask-image: radial-gradient(ellipse 50% 50% at center, #000 35%, transparent 100%);
+    pointer-events: none;
+  }
+  .cv__phone {
+    position: absolute;
+    width: var(--cv-phone-w);
+    height: var(--cv-phone-h);
+    left: calc(var(--cv-phone-w) * -0.5);
+    top: calc(var(--cv-phone-h) * -0.5);
+    transform-origin: center;
+    isolation: isolate;
+  }
+  /* promoted to its own layer only while it moves; at rest (static) the browser draws it pixel-snapped and crisp */
+  .cv.is-live .cv__phone {
+    will-change: transform, opacity;
+  }
+  /* settled positions; the script takes over from here while the section is live */
+  .cv__phone--him {
+    transform: translate3d(calc(-1 * var(--cv-sep)), 0, 0);
+  }
+  .cv__phone--her {
+    transform: translate3d(var(--cv-sep), 0, 0);
+  }
+  .cv__phone-body {
+    position: absolute;
+    inset: 0;
+  }
+  /* the shadow follows the real silhouette; there is no added frame, bezel or screen mask */
+  .cv__phone-body::before {
+    content: '';
+    position: absolute;
+    inset: 3% 5% 2%;
+    border-radius: 17% / 8%;
+    box-shadow:
+      0 25px 55px #0008,
+      0 7px 17px #0007;
+    z-index: 0;
+    pointer-events: none;
+  }
+  .cv__phone-body picture {
+    display: contents;
+  }
+  .cv__phone-body img {
+    display: block;
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    object-fit: contain;
+    user-select: none;
+    -webkit-user-drag: none;
+  }
+  .cv__phone--him img {
+    filter: drop-shadow(-2px 0 3px #91ddd32d) drop-shadow(0 -1px 2px #e6f0e42b);
+  }
+  .cv__phone--her img {
+    filter: drop-shadow(2px 0 3px #efb1bb2d) drop-shadow(0 -1px 2px #fce9d82b);
+  }
+  /* live: each phone appears once its image is decoded, never half-drawn (the script adds .is-ready) */
+  .cv.is-live .cv__phone-body {
+    opacity: 0;
+  }
+  .cv.is-live.is-ready .cv__phone-body {
+    opacity: 1;
+    transition: opacity 0.6s ease;
+  }
+
+  /* ---- the invitation ---- */
+  .cv__invite {
+    position: absolute;
+    top: calc(var(--cv-top) + var(--cv-phone-h) * 0.5 + var(--cv-invite-gap));
+    left: 50%;
+    z-index: 4;
+    width: min(94%, 650px);
+    text-align: center;
+    transform: translateX(-50%);
+  }
+  .cv__cta {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+    overflow: hidden;
+    padding: 16px 27px;
+    border: 1px solid #e7d4ae;
+    border-radius: 100px;
+    background: linear-gradient(170deg, #fffdf7 0%, #f7f0df 35%, #e1d0ac 77%, #cab28a 100%);
+    color: #262623;
+    font-family: var(--sans);
+    font-size: clamp(12px, 1.1vw, 15px);
+    font-weight: 650;
+    line-height: normal;
+    letter-spacing: normal;
+    text-decoration: none;
+    box-shadow:
+      inset 0 1px 2px #fff,
+      inset 0 -2px 3px #9e7a4829,
+      0 0 0 4px #e4c99919,
+      0 0 34px #d4a66c35,
+      0 14px 35px #0006;
+    transition:
+      box-shadow 0.3s,
+      transform 0.3s;
+  }
+  .cv__cta:hover,
+  .cv__cta:focus-visible {
+    transform: translateY(-2px);
+    box-shadow:
+      inset 0 1px 2px #fff,
+      inset 0 -2px 3px #9e7a4829,
+      0 0 0 5px #e4c99930,
+      0 0 40px #dfbb8260,
+      0 14px 35px #0007;
+  }
+  .cv__cta:focus-visible {
+    outline: 2px solid #e5c58c;
+    outline-offset: 5px;
+  }
+  .cv__shine {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(110deg, transparent 22%, #fffdf2cf 50%, transparent 76%);
+    transform: translateX(-115%);
+  }
+  .cv__cta:hover .cv__shine,
+  .cv__cta:focus-visible .cv__shine {
+    animation: cv-sweep 0.85s ease both;
+  }
+  .cv__arrow {
+    font-size: 20px;
+    line-height: 1;
+    transition: transform 0.3s;
+  }
+  .cv__cta:hover .cv__arrow {
+    transform: translateX(4px);
+  }
+  @keyframes cv-sweep {
+    from {
+      transform: translateX(-115%);
+    }
+    to {
+      transform: translateX(115%);
+    }
+  }
+  .cv__disclosure {
+    margin: 12px 0 0;
+    font-size: 10px;
+    line-height: normal;
+    letter-spacing: 0.025em;
+    color: #c3bcb2;
+  }
+
+  /* ---- the scroll cue (live only: there is nothing to reveal in the static composition) ---- */
+  .cv__cue {
+    display: none;
+    position: absolute;
+    bottom: 83px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: #c0bcb1;
+    font-size: 10px;
+    line-height: normal;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    text-align: center;
+    pointer-events: none;
+  }
+  .cv__cue span {
+    display: block;
+    margin-top: 8px;
+    font-size: 16px;
+  }
+  .cv.is-live .cv__cue {
+    display: block;
+  }
+
+  /* ---- the reference's own breakpoints ---- */
+  @media (max-width: 760px) {
+    .cv {
+      --cv-phone-h: min(56svh, 560px, 88vw);
+      --cv-top: 42%;
+    }
+    .cv__glow--teal {
+      background: radial-gradient(ellipse 76% 59% at 5% 54%, #3c929a9c, #2057618f 40%, transparent 100%);
+    }
+    .cv__glow--wine {
+      background: radial-gradient(ellipse 73% 63% at 99% 35%, #a34f6890, #64283f86 42%, transparent 100%);
+    }
+    .cv__devices::before {
+      width: 96vw;
+    }
+    .cv__cta {
+      padding: 14px 17px;
+      gap: 9px;
+    }
+    .cv__cue {
+      bottom: 100px;
+    }
+  }
+  @media (max-height: 650px) and (min-width: 761px) {
+    .cv {
+      --cv-phone-h: 54svh;
+      --cv-top: 43%;
+      --cv-invite-gap: 29px;
+    }
+    .cv__cta {
+      padding: 11px 20px;
+    }
+    .cv__disclosure {
+      margin-top: 7px;
+    }
+    .cv__cue {
+      bottom: 66px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .cv__cta,
+    .cv__arrow {
+      transition: none;
+    }
+    .cv__cta:hover .cv__shine,
+    .cv__cta:focus-visible .cv__shine {
+      animation: none;
+    }
+  }
+</style>

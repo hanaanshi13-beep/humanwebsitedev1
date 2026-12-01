@@ -39,6 +39,18 @@ const go = async (page, path) => {
   await page.goto(BASE + path, { waitUntil: 'networkidle' });
 };
 const ROUTES = ['/', '/women', '/men', '/explore-plans', '/about', '/faq', '/waitlist', '/privacy', '/terms', '/medical-disclaimer'];
+// A stand-in for the hosted app prototype: the suite never contacts the real host (see APP-LIVE for that).
+const mockProto = async (page, { delay = 0 } = {}) => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+  await page.route('https://autonomous-blue-llmsbapm.edgeone.dev/**', async (r) => {
+    if (delay) await new Promise((x) => setTimeout(x, delay));
+    const u = new URL(r.request().url());
+    if (u.pathname.startsWith('/assets/')) return r.fulfill({ status: 200, contentType: 'image/png', body: png });
+    if (u.pathname === '/') return r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>stand-in prototype</title><body style="margin:0;background:#101213;color:#eee;font:16px sans-serif"><p style="padding:24px">Stand-in prototype</p></body>' });
+    return r.fulfill({ status: 404, body: 'not found' });
+  });
+};
+
 
 // ---------- homepage ----------
 // On the homepage the navigation is absent during the opening film and returns with the next section.
@@ -246,8 +258,8 @@ await test('IH-03', 'INSIDE HUMAN arrow: targets the real next section, plays th
   const y1 = await p.evaluate(() => scrollY);
   await p.waitForTimeout(400);
   assert((await p.evaluate(() => scrollY)) === y1, 'page still moving after arrival');
-  await p.locator('.site-header .nav a[href="/faq"]').click();
-  await p.waitForURL('**/faq');
+  await p.locator('.site-header .nav a[href="/explore-plans"]').click();
+  await p.waitForURL('**/explore-plans');
   // interruption
   await go(p, '/');
   await p.locator('[data-ih-go]').click();
@@ -1054,18 +1066,22 @@ await test('E2E-12', 'Mobile menu: opens as modal, focus trapped, ESC closes, fo
   assert(!(await p.locator('dialog.mobile-menu').isVisible()), 'menu still open');
   assert(await p.evaluate(() => document.activeElement.hasAttribute('data-menu-open')), 'focus not returned');
   await p.locator('[data-menu-open]').click();
-  await p.locator('dialog a[href="/faq"]').click();
-  await p.waitForURL('**/faq');
+  await p.locator('dialog a[href="/explore-plans"]').click();
+  await p.waitForURL('**/explore-plans');
   await p.context().close();
 });
 
-await test('E2E-13', 'App folder absent: honest placeholder, no screenshots, no prototype link (V3-QA-12, E2E-46)', async () => {
+await test('E2E-13', 'The planned experience: honest status that matches the showcase below it (a prototype in development, example screens shown below, the service not yet available), still a schematic with no media, and no direct link to the prototype’s host anywhere on the homepage', async () => {
   const p = await ctx();
   await go(p, '/');
-  const t = await p.locator('#app').innerText();
-  assert(/prototype is in development/i.test(t) && /No screens are shown yet/i.test(t) && /not a screen from the app/i.test(t), 'honest status copy missing');
-  assert((await p.locator('#app img, #app iframe, #app video').count()) === 0, 'media present in app slot');
-  assert((await p.locator('a[href*="edgeone"], a[href^="/app"]').count()) === 0, 'unverified app link present');
+  const t = (await p.locator('#app').innerText()).replace(/\s+/g, ' ');
+  assert(/We’re prototyping an app to carry the connected journey\. Explore an interactive prototype below\./.test(t), 'introduction: ' + t.slice(0, 200));
+  assert(/A prototype is in development\./i.test(t) && /Example app screens are shown below\./i.test(t) && /The service is not yet available for purchase or use\./i.test(t) && /A schematic of the planned journey — not a screen from the app\./i.test(t), 'status copy: ' + t);
+  assert(!/None are shown yet|No screens are shown yet|once they’re ready to share/i.test(t), 'obsolete "no screens yet" copy remains');
+  assert((await p.locator('#app img, #app iframe, #app video').count()) === 0, 'media present in the schematic');
+  assert((await p.locator('a[href*="edgeone"]').count()) === 0, 'the homepage links straight to the prototype host');
+  const app = await p.evaluate(() => [...document.querySelectorAll('main a[href^="/app"]')].map((a) => a.getAttribute('href') + '@' + a.closest('section')?.id));
+  assert(app.join() === '/app-preview@app-showcase', 'links to the app page from the homepage: ' + app.join());
   await p.context().close();
 });
 
@@ -2088,7 +2104,7 @@ await test('XP-01', 'Explore Plans in the navigation: exact label, desktop and m
   const p = await ctx();
   await go(p, '/about');
   const labels = await p.locator('.site-header .nav a:not(.btn)').allInnerTexts();
-  assert(labels.join('|') === 'How it works|Explore Plans|For Her|For Him|About|FAQ', 'desktop nav: ' + labels.join('|'));
+  assert(labels.join('|') === 'How it works|Explore Plans|For Her|For Him|HUMAN App', 'desktop nav: ' + labels.join('|'));
   assert((await p.locator('.site-header .nav [aria-haspopup], .site-header .nav ul').count()) === 0, 'no dropdown');
   await p.locator('.site-header .nav a', { hasText: 'Explore Plans' }).click();
   await p.waitForURL('**/explore-plans**');
@@ -2112,7 +2128,7 @@ await test('XP-01', 'Explore Plans in the navigation: exact label, desktop and m
   await go(m, '/faq');
   await m.locator('[data-menu-open]').click();
   const ml = await m.locator('#mobile-menu nav a:not(.btn)').allInnerTexts();
-  assert(ml.join('|') === 'How it works|Explore Plans|For Her|For Him|About|FAQ', 'mobile menu: ' + ml.join('|'));
+  assert(ml.join('|') === 'How it works|Explore Plans|For Her|For Him|HUMAN App', 'mobile menu: ' + ml.join('|'));
   await m.locator('#mobile-menu nav a', { hasText: 'Explore Plans' }).click();
   await m.waitForURL('**/explore-plans**');
   await m.waitForLoadState('networkidle');
@@ -3346,6 +3362,405 @@ await test('THE-08', 'Through Her Eyes camera: decoded and painted before the vi
   assert(Number(await s.evaluate(() => getComputedStyle(document.querySelector('[data-the-canvas]')).opacity)) > 0.99, 'portrait did not appear once ready');
   assert(s.consoleErrors.length === 0, s.consoleErrors.join(' | '));
   await s.context().close();
+});
+
+// ---------- The Convergence (homepage app showcase) and /app-preview ----------
+const CV_CTA = 'Use the HUMAN app prototype yourself';
+const PROTO = 'https://autonomous-blue-llmsbapm.edgeone.dev/';
+/** scroll so the showcase is at progress q (0..1) of its travel, then wait for the motion to settle */
+const cvAt = async (p, q) => {
+  await p.evaluate((q) => { const t = document.querySelector('[data-cv-track]'); const s = document.querySelector('[data-cv-stage]'); scrollTo({ top: t.getBoundingClientRect().top + scrollY + q * (t.offsetHeight - s.clientHeight), behavior: 'instant' }); }, q);
+  await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await p.waitForFunction(() => document.querySelector('[data-cv]').dataset.cvStill !== '0', null, { timeout: 5000 });
+};
+const cvRead = (p) =>
+  p.evaluate(() => {
+    const sec = document.querySelector('[data-cv]');
+    const box = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
+    const him = sec.querySelector('[data-cv-phone="him"]'), her = sec.querySelector('[data-cv-phone="her"]'), inv = sec.querySelector('[data-cv-invite]'), cta = sec.querySelector('[data-cv-cta]');
+    const stage = sec.querySelector('[data-cv-stage]'), track = sec.querySelector('[data-cv-track]');
+    return {
+      W: stage.clientWidth, H: stage.clientHeight, PW: him.offsetWidth, PH: him.offsetHeight, travel: track.offsetHeight - stage.clientHeight,
+      q: Math.max(0, Math.min(1, -track.getBoundingClientRect().top / Math.max(1, track.offsetHeight - stage.clientHeight))),
+      him: him.style.transform, her: her.style.transform, himOp: Number(getComputedStyle(him).opacity), glow: [...sec.querySelectorAll('[data-cv-glow]')].map((g) => Number(getComputedStyle(g).opacity)),
+      inv: Number(getComputedStyle(inv).opacity), invPE: getComputedStyle(inv).pointerEvents, cue: Number(getComputedStyle(sec.querySelector('[data-cv-cue]')).opacity), cueShown: getComputedStyle(sec.querySelector('[data-cv-cue]')).display !== 'none',
+      bHim: box(him), bHer: box(her), bCta: box(cta), bStage: box(stage), stagePos: getComputedStyle(stage).position, live: sec.classList.contains('is-live'), ready: sec.classList.contains('is-ready'),
+      tone: document.querySelector('[data-header]').dataset.tone,
+    };
+  });
+/** the approved reference's pose, straight from its motion script (Convergence_Reference_Motion.js) */
+const cvExpect = (q, W, H, PW) => {
+  const sm = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+  const st = (a, b) => sm((q - a) / (b - a));
+  const a = st(0, 0.72), s = st(0.12, 0.72), l = st(0.25, 0.78), c = st(0.75, 0.95);
+  const sep = PW * 0.12 + (Math.min(PW * 0.5 + Math.max(12, Math.min(32, W * 0.027)), W * 0.25) - PW * 0.12) * s;
+  return { sep, lift: (1 - a) * Math.min(58, H * 0.08), tilt: 11 * (1 - s), yaw: 9 * (1 - s), scale: 0.88 + 0.12 * a, op: 0.72 + 0.28 * st(0, 0.2), light: 0.42 + 0.58 * l, cta: c, herDrop: 9 * (1 - a) };
+};
+const cvNums = (tf) => (tf.match(/-?[\d.]+(?=px|deg|\))/g) || []).map(Number); // x, y, z, yaw, tilt, scale
+
+await test('CV-01', 'App showcase: sits between "A look at what we’re building" and the final invitation; two approved device images, Rohan left and Ananya right, undistorted; the exact call to action and disclosure; nothing else (no headline, extra link or preview control)', async () => {
+  const p = await ctx({ reducedMotion: 'reduce' });
+  const failed = [];
+  p.on('response', (r) => r.status() >= 400 && failed.push(r.url()));
+  await go(p, '/');
+  await p.evaluate(() => document.querySelector('[data-cv]').scrollIntoView({ behavior: 'instant' }));
+  await p.waitForFunction(() => [...document.querySelectorAll('[data-cv] img')].every((i) => i.complete && i.naturalWidth > 0), null, { timeout: 20000 });
+  const d = await p.evaluate(() => {
+    const sec = document.querySelector('[data-cv]');
+    const secs = [...document.querySelectorAll('main > section, main section[id]')].filter((e) => !e.parentElement.closest('section'));
+    const i = secs.indexOf(sec);
+    const t = (e) => e.textContent.replace(/\s+/g, ' ').trim();
+    const imgs = [...sec.querySelectorAll('img')];
+    return {
+      prev: secs[i - 1]?.id, next: secs[i + 1]?.id, prevTitle: t(document.querySelector('#app-title')), nextTitle: t(document.querySelector('#join-title')),
+      links: [...sec.querySelectorAll('a')].map((a) => [t(a), a.getAttribute('href')]), cta: t(sec.querySelector('[data-cv-cta]')), arrowHidden: sec.querySelector('.cv__arrow').getAttribute('aria-hidden'),
+      disclosure: t(sec.querySelector('.cv__disclosure')), other: sec.querySelectorAll('h1, h2, h3, h4, button, input, dialog, [role=slider], video, iframe, canvas').length,
+      words: sec.innerText.replace(/\s+/g, ' ').trim(),
+      imgs: imgs.map((im) => { const r = im.getBoundingClientRect(); return { src: (im.currentSrc || im.src).split('/').pop(), alt: im.alt, nw: im.naturalWidth, nh: im.naturalHeight, ratio: r.width / r.height, x: r.left + r.width / 2, fit: getComputedStyle(im).objectFit, phone: im.closest('[data-cv-phone]').dataset.cvPhone }; }),
+      interactivePhones: [...sec.querySelectorAll('[data-cv-phone], [data-cv-phone] *')].filter((e) => e.matches('a, button, [tabindex], [onclick]')).length,
+      label: sec.getAttribute('aria-label'),
+    };
+  });
+  assert(d.prev === 'app' && d.next === 'join' && /A look at what we’re building\./.test(d.prevTitle) && /Be part of what we’re building\./.test(d.nextTitle), `placement: ${d.prev} → showcase → ${d.next}`);
+  assert(d.links.length === 1 && d.links[0][1] === '/app-preview' && d.cta === CV_CTA + ' →' && d.arrowHidden === 'true', 'call to action: ' + JSON.stringify(d.links));
+  assert(d.disclosure === 'Interactive prototype · Example data only', 'disclosure: ' + d.disclosure);
+  assert(d.other === 0 && d.interactivePhones === 0, 'unexpected headings, controls or interactive phones in the showcase');
+  assert(d.words === `${CV_CTA} → Interactive prototype · Example data only`, 'unexpected words in the showcase: ' + d.words);
+  assert(d.imgs.length === 2 && d.imgs[0].phone === 'him' && d.imgs[1].phone === 'her' && /HUMAN_HIM_device_refined/.test(d.imgs[0].src) && /HUMAN_HER_device_refined/.test(d.imgs[1].src), 'device images: ' + JSON.stringify(d.imgs.map((i) => i.src)));
+  assert(d.imgs[0].x < d.imgs[1].x, 'Rohan is not on the left');
+  assert(d.imgs.every((i) => i.nw === 810 && i.nh === 1570 && i.fit === 'contain' && Math.abs(i.ratio - 810 / 1570) < 0.004), 'device images resized, cropped or distorted: ' + JSON.stringify(d.imgs));
+  assert(/Rohan/.test(d.imgs[0].alt) && /Ananya/.test(d.imgs[1].alt) && d.imgs.every((i) => /example data/i.test(i.alt)) && !!d.label, 'alt text or section label');
+  assert(failed.length === 0 && p.consoleErrors.length === 0, [...failed, ...p.consoleErrors].join(' | '));
+  await p.context().close();
+});
+
+await test('CV-02', 'App showcase motion at 1440×900: the approved pose at every stage (overlap, rise, separation, straightening, light, invitation), pinned stage, link inactive until revealed then opens /app-preview, reverses exactly, header in its dark treatment', async () => {
+  const p = await ctx({ viewport: { width: 1440, height: 900 } });
+  await go(p, '/');
+  await cvAt(p, 0);
+  await p.waitForFunction(() => document.querySelector('[data-cv]').classList.contains('is-ready'), null, { timeout: 20000 });
+  let s = await cvRead(p);
+  assert(s.live && s.stagePos === 'sticky' && Math.abs(s.travel - 1.6 * s.H) < 2 && Math.abs(s.bStage.t) < 1, `not a pinned 160svh film: ${JSON.stringify({ live: s.live, pos: s.stagePos, travel: s.travel, H: s.H })}`);
+  assert(Math.abs(s.PH - Math.min(0.62 * 900, 650, 0.78 * 1440)) < 1 && Math.abs(s.PW / s.PH - 810 / 1570) < 0.002, `device size ${s.PW}×${s.PH}`);
+  for (const q of [0, 0.1, 0.2, 0.3, 0.45, 0.6, 0.72, 0.8, 0.85, 0.9, 0.95, 1]) {
+    await cvAt(p, q);
+    s = await cvRead(p);
+    const e = cvExpect(s.q, s.W, s.H, s.PW);
+    const h = cvNums(s.him), r = cvNums(s.her);
+    const near = (a, b, tol) => Math.abs(a - b) <= tol;
+    assert(near(h[0], -e.sep, 0.06) && near(r[0], e.sep, 0.06) && near(h[1], e.lift, 0.06) && near(r[1], e.lift + e.herDrop, 0.06), `q=${q}: position ${s.him} / ${s.her}, expected ±${e.sep.toFixed(2)}, ${e.lift.toFixed(2)}`);
+    assert(near(h[3], e.yaw, 0.01) && near(r[3], -e.yaw, 0.01) && near(h[4], -e.tilt, 0.01) && near(r[4], e.tilt, 0.01) && near(h[5], e.scale, 0.001), `q=${q}: angles or scale ${s.him}, expected yaw ${e.yaw.toFixed(3)} tilt ${e.tilt.toFixed(3)} scale ${e.scale.toFixed(4)}`);
+    assert(near(s.himOp, e.op, 0.01) && s.glow.every((g) => near(g, e.light, 0.01)) && near(s.inv, e.cta, 0.01), `q=${q}: opacity ${s.himOp}, light ${s.glow}, invitation ${s.inv}; expected ${e.op.toFixed(3)}, ${e.light.toFixed(3)}, ${e.cta.toFixed(3)}`);
+    assert((s.invPE === 'none') === e.cta <= 0.65, `q=${q}: link ${s.invPE} at invitation opacity ${e.cta.toFixed(2)}`);
+    assert(s.tone === 'dark', `q=${q}: navigation tone ${s.tone}`);
+  }
+  // start: overlapping, tilted, lower, cue shown; end: apart, straight, in place, cue gone
+  await cvAt(p, 0);
+  const a = await cvRead(p);
+  assert(a.bHim.r > a.bHer.l + 40 && a.cueShown && a.cue > 0.99 && a.inv === 0, 'opening: phones not overlapping, or cue/invitation wrong');
+  await cvAt(p, 1);
+  const z = await cvRead(p);
+  assert(z.bHim.r < z.bHer.l && z.bHim.l < z.bHer.l && Math.abs(z.bHim.t - z.bHer.t) < 0.5 && /rotateY\(0deg\) rotateZ\(0deg\) scale\(1\)/.test(z.him) && z.cue === 0 && z.inv === 1, 'settled: ' + JSON.stringify({ him: z.him, cue: z.cue, inv: z.inv }));
+  assert(z.bCta.t > z.bHim.b && z.bCta.b < 900 && Math.abs((z.bCta.l + z.bCta.r) / 2 - 720) < 2, 'invitation not centred below the phones: ' + JSON.stringify(z.bCta));
+  // reverses exactly
+  await cvAt(p, 0.4);
+  const m1 = await cvRead(p);
+  await cvAt(p, 0.9); await cvAt(p, 0.05); await cvAt(p, 0.4);
+  const m2 = await cvRead(p);
+  assert(m1.him === m2.him && m1.her === m2.her && m1.inv === m2.inv && m1.glow.join() === m2.glow.join(), 'the motion does not reverse to the same frame');
+  // the link: inactive while hidden, live once revealed
+  await cvAt(p, 0.5);
+  assert((await p.evaluate(() => { const c = document.querySelector('[data-cv-cta]').getBoundingClientRect(); return document.elementFromPoint(c.left + c.width / 2, c.top + c.height / 2)?.closest('[data-cv-cta]') ? 'hit' : 'none'; })) === 'none', 'hidden link can be clicked');
+  await cvAt(p, 1);
+  await p.locator('[data-cv-cta]').click();
+  await p.waitForURL('**/app-preview');
+  assert(p.consoleErrors.filter((e) => !/edgeone|ERR_|Failed to load resource/.test(e)).length === 0, p.consoleErrors.join(' | '));
+  await p.context().close();
+});
+
+await test('CV-03', 'App showcase at 1920×1080, 1440×900, 1366×768, 1280×720, 1024×768, tablet portrait and landscape, 390, 375 and 360 px: no overflow, the reference’s device size, phones apart and inside the stage, invitation visible below them and clear of the navigation, exact wording on one line', async () => {
+  for (const [w, h, mobile] of [[1920, 1080], [1440, 900], [1366, 768], [1280, 720], [1024, 768], [820, 1180, 1], [1180, 820, 1], [390, 844, 1], [375, 812, 1], [360, 740, 1], [1024, 600]]) {
+    const p = await ctx({ viewport: { width: w, height: h }, isMobile: !!mobile, hasTouch: !!mobile });
+    await go(p, '/');
+    await cvAt(p, 1);
+    const s = await cvRead(p);
+    const want = w <= 760 ? Math.min(0.56 * h, 560, 0.88 * w) : h <= 650 ? 0.54 * h : Math.min(0.62 * h, 650, 0.78 * w);
+    assert(s.live && Math.abs(s.PH - want) < 1.5 && Math.abs(s.PW / s.PH - 810 / 1570) < 0.003, `${w}×${h}: device ${s.PW.toFixed(1)}×${s.PH.toFixed(1)}, reference height ${want.toFixed(1)}`);
+    assert(s.bHim.r <= s.bHer.l + 0.5 && s.bHim.l >= -0.5 && s.bHer.r <= w + 0.5 && s.bHim.t >= 0 && s.bHim.b <= h, `${w}×${h}: phones overlap or leave the stage ${JSON.stringify([s.bHim, s.bHer])}`);
+    assert(s.inv === 1 && s.bCta.t >= s.bHim.b && s.bCta.b <= h - 8 && s.bCta.l >= 8 && s.bCta.r <= w - 8, `${w}×${h}: invitation ${JSON.stringify(s.bCta)}`);
+    const d = await p.evaluate(() => { const c = document.querySelector('[data-cv-cta]'); const disc = document.querySelector('.cv__disclosure').getBoundingClientRect(); const hd = document.querySelector('.site-header__shell').getBoundingClientRect(); const cs = getComputedStyle(c); return { over: document.documentElement.scrollWidth - innerWidth, oneLine: c.getBoundingClientRect().height < parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + 30, discB: disc.bottom, hb: hd.bottom, text: c.textContent.replace(/\s+/g, ' ').trim() }; });
+    assert(d.over <= 0 && d.oneLine && d.discB <= h && d.text === CV_CTA + ' →' && s.bCta.t > d.hb, `${w}×${h}: ${JSON.stringify(d)}`);
+    // the opening frame is whole too
+    await cvAt(p, 0);
+    const o = await cvRead(p);
+    assert(o.bHim.l >= 0 && o.bHer.r <= w && o.bHim.b <= h + 1 && o.bHer.b <= h + 1, `${w}×${h}: opening pose leaves the stage`);
+    assert(p.consoleErrors.length === 0, p.consoleErrors.join(' | '));
+    await p.context().close();
+  }
+});
+
+await test('CV-04', 'App showcase without motion: reduced motion and no JavaScript show one screen with both phones settled and a working link; reduced motion switched on mid-visit does the same; nothing scripted is left behind', async () => {
+  for (const [label, opts] of [['reduced motion', { reducedMotion: 'reduce' }], ['no JavaScript', { javaScriptEnabled: false }]]) {
+    for (const [w, h] of [[1440, 900], [390, 844]]) {
+      const p = await ctx({ viewport: { width: w, height: h }, ...opts });
+      await go(p, '/');
+      await p.evaluate(() => document.querySelector('[data-cv]').scrollIntoView());
+      await p.waitForTimeout(400);
+      const d = await p.evaluate(() => {
+        const sec = document.querySelector('[data-cv]'); const stage = sec.querySelector('[data-cv-stage]'); const box = (e) => e.getBoundingClientRect();
+        const him = box(sec.querySelector('[data-cv-phone="him"]')), her = box(sec.querySelector('[data-cv-phone="her"]')), cta = sec.querySelector('[data-cv-cta]');
+        return { live: sec.classList.contains('is-live'), pos: getComputedStyle(stage).position, trackH: sec.querySelector('[data-cv-track]').offsetHeight, stageH: stage.offsetHeight, vh: innerHeight, apart: him.right <= her.left + 0.5, level: Math.abs(him.top - her.top) < 0.5, tf: getComputedStyle(sec.querySelector('[data-cv-phone="him"]')).transform, inv: Number(getComputedStyle(sec.querySelector('[data-cv-invite]')).opacity), pe: getComputedStyle(sec.querySelector('[data-cv-invite]')).pointerEvents, ctaBelow: box(cta).top >= him.bottom, glow: [...sec.querySelectorAll('[data-cv-glow]')].map((g) => getComputedStyle(g).opacity).join(), cue: getComputedStyle(sec.querySelector('[data-cv-cue]')).display, body: Number(getComputedStyle(sec.querySelector('.cv__phone-body')).opacity), inline: [...sec.querySelectorAll('[style]')].filter((e) => /transform|opacity|pointer-events/.test(e.getAttribute('style'))).length, href: cta.getAttribute('href'), tab: cta.tabIndex };
+      });
+      assert(!d.live && d.pos !== 'sticky' && d.trackH === d.stageH && Math.abs(d.stageH - d.vh) < 2, `${label} ${w}: not one static screen ${JSON.stringify(d)}`);
+      assert(d.apart && d.level && d.inv === 1 && d.pe !== 'none' && d.ctaBelow && d.glow === '1,1' && d.cue === 'none' && d.body === 1 && d.inline === 0, `${label} ${w}: settled composition ${JSON.stringify(d)}`);
+      assert(d.href === '/app-preview' && d.tab === 0, `${label} ${w}: link ${d.href}`);
+      if (opts.reducedMotion) { await p.locator('[data-cv-cta]').click(); await p.waitForURL('**/app-preview'); }
+      await p.context().close();
+    }
+  }
+  // switched on while the page is open, part-way through the film
+  const p = await ctx({ viewport: { width: 1440, height: 900 } });
+  await go(p, '/');
+  await cvAt(p, 0.4);
+  await p.emulateMedia({ reducedMotion: 'reduce' });
+  await p.waitForTimeout(500);
+  const d = await p.evaluate(() => { const sec = document.querySelector('[data-cv]'); return { live: sec.classList.contains('is-live'), pos: getComputedStyle(sec.querySelector('[data-cv-stage]')).position, inline: [...sec.querySelectorAll('[style]')].filter((e) => /transform|opacity|pointer-events/.test(e.getAttribute('style'))).length, inv: Number(getComputedStyle(sec.querySelector('[data-cv-invite]')).opacity) }; });
+  assert(!d.live && d.pos !== 'sticky' && d.inline === 0 && d.inv === 1, 'live reduced motion: ' + JSON.stringify(d));
+  await p.emulateMedia({ reducedMotion: 'no-preference' });
+  await p.waitForTimeout(500);
+  assert(await p.evaluate(() => document.querySelector('[data-cv]').classList.contains('is-live')), 'motion did not return when reduced motion was switched off');
+  await p.context().close();
+});
+
+await test('CV-05', 'App showcase behaviour: device images decoded before the section arrives; keyboard focus reveals the link and keeps it visible; a jump to the end draws the right frame at once; a wheel notch from rest glides without a jump or overshoot; resizing keeps the pose correct', async () => {
+  const p = await ctx({ viewport: { width: 1440, height: 900 } });
+  await go(p, '/');
+  // approach: two screens away the images are already decoded
+  await p.evaluate(() => { const t = document.querySelector('[data-cv-track]'); scrollTo({ top: t.getBoundingClientRect().top + scrollY - 2 * innerHeight, behavior: 'instant' }); });
+  await p.waitForFunction(() => document.querySelector('[data-cv]').classList.contains('is-ready'), null, { timeout: 20000 });
+  const away = await p.evaluate(() => document.querySelector('[data-cv-track]').getBoundingClientRect().top / innerHeight);
+  assert(away > 1.5, `images only ready ${away.toFixed(2)} screens away`);
+  // keyboard: focusing the link reveals it
+  await cvAt(p, 0.1);
+  await p.locator('[data-cv-cta]').focus();
+  await p.waitForTimeout(300);
+  let s = await cvRead(p);
+  const ring = await p.evaluate(() => { const c = getComputedStyle(document.querySelector('[data-cv-cta]')); return document.activeElement === document.querySelector('[data-cv-cta]') ? c.outlineStyle : 'not focused'; });
+  assert(s.q > 0.99 && s.inv === 1 && s.invPE !== 'none' && s.bCta.t > 0 && s.bCta.b < 900 && ring !== 'not focused', `focus did not reveal the link: ${JSON.stringify({ q: s.q, inv: s.inv, ring })}`);
+  // scrolled back with focus still on it: it stays visible
+  await cvAt(p, 0.5);
+  s = await cvRead(p);
+  assert(s.inv === 1 && s.invPE !== 'none', 'focused link was hidden when scrolling back');
+  await p.evaluate(() => document.activeElement.blur());
+  await p.waitForTimeout(200);
+  assert((await cvRead(p)).inv < 0.01, 'link stayed visible after focus left');
+  // a jump from far away: the first frame shown is already right
+  await p.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+  await p.waitForTimeout(300);
+  // (whatever position the jump lands on, the very next frame must already show the pose for that position)
+  const first = await p.evaluate(() => new Promise((res) => { const t = document.querySelector('[data-cv-track]'); const s = document.querySelector('[data-cv-stage]'); scrollTo({ top: t.getBoundingClientRect().top + scrollY + 0.8 * (t.offsetHeight - s.clientHeight), behavior: 'instant' }); requestAnimationFrame(() => requestAnimationFrame(() => res({ him: document.querySelector('[data-cv-phone="him"]').style.transform, inv: Number(document.querySelector('[data-cv-invite]').style.opacity), q: Math.max(0, Math.min(1, -t.getBoundingClientRect().top / (t.offsetHeight - s.clientHeight))), W: s.clientWidth, H: s.clientHeight, PW: document.querySelector('[data-cv-phone="him"]').offsetWidth, onScreen: Math.abs(s.getBoundingClientRect().top) < 1 }))); }));
+  const fe = cvExpect(first.q, first.W, first.H, first.PW);
+  assert(first.onScreen && first.q > 0.1 && Math.abs(cvNums(first.him)[0] + fe.sep) < 0.06 && Math.abs(cvNums(first.him)[5] - fe.scale) < 0.001 && Math.abs(first.inv - fe.cta) < 0.01, `first frame after a jump (q=${first.q.toFixed(3)}): ${first.him}, invitation ${first.inv}; expected sep ${fe.sep.toFixed(2)}, scale ${fe.scale.toFixed(4)}, invitation ${fe.cta.toFixed(3)}`);
+  // one wheel notch from rest
+  await cvAt(p, 0.3);
+  const glide = await p.evaluate(() => new Promise((res) => {
+    const him = document.querySelector('[data-cv-phone="him"]'); const x = () => Number((him.style.transform.match(/translate3d\((-?[\d.]+)px/) || [])[1]);
+    const x0 = x(); const xs = []; const t0 = performance.now();
+    scrollBy({ top: 100, behavior: 'instant' });
+    const tick = () => { xs.push(x()); performance.now() - t0 < 1100 ? requestAnimationFrame(tick) : res({ x0, xs }); };
+    requestAnimationFrame(tick);
+  }));
+  const total = Math.abs(glide.xs.at(-1) - glide.x0);
+  const firstStep = Math.abs(glide.xs.find((v) => v !== glide.x0) - glide.x0);
+  const overshoot = glide.xs.some((v) => (v - glide.xs.at(-1)) * (glide.x0 - glide.xs.at(-1)) < -1e-6);
+  const lastMove = glide.xs.findLastIndex((v, i) => i > 0 && v !== glide.xs[i - 1]);
+  assert(total > 1 && firstStep < 0.2 * total && !overshoot && lastMove < glide.xs.length * 0.6, `wheel notch: first step ${(100 * firstStep / total).toFixed(0)}%, overshoot ${overshoot}, settles at frame ${lastMove}/${glide.xs.length}`);
+  // resize: the pose is recomputed for the new stage
+  await p.setViewportSize({ width: 1024, height: 768 });
+  await p.waitForTimeout(500);
+  await cvAt(p, 1);
+  s = await cvRead(p);
+  const e = cvExpect(1, s.W, s.H, s.PW);
+  assert(Math.abs(cvNums(s.him)[0] + e.sep) < 0.06 && s.bHim.r <= s.bHer.l + 0.5, 'pose not recomputed after resize: ' + s.him);
+  assert(p.consoleErrors.length === 0, p.consoleErrors.join(' | '));
+  await p.context().close();
+});
+
+await test('NAV-APP', 'Navigation: How it works, Explore Plans, For Her, For Him, HUMAN App, then Join the waitlist, on desktop and in the mobile menu; HUMAN App opens /app-preview and is marked current; About and FAQ leave the navigation only (pages and footer links remain); capsule still fits', async () => {
+  const p = await ctx();
+  await go(p, '/about');
+  const labels = await p.locator('.site-header .nav a').allInnerTexts();
+  assert(labels.map((l) => l.replace(/\s*→\s*$/, '').trim()).join('|') === 'How it works|Explore Plans|For Her|For Him|HUMAN App|Join the waitlist', 'desktop nav: ' + labels.join('|'));
+  const hrefs = await p.evaluate(() => [...document.querySelectorAll('.site-header .nav a')].map((a) => a.getAttribute('href')));
+  assert(hrefs.join() === '/#scene-06,/explore-plans,/women,/men,/app-preview,/waitlist', 'desktop hrefs: ' + hrefs.join());
+  const foot = await p.evaluate(() => [...document.querySelectorAll('.site-footer nav[aria-label="Footer"] a')].map((a) => a.getAttribute('href')));
+  assert(foot.join() === '/,/#scene-06,/explore-plans,/women,/men,/about,/faq,/waitlist', 'footer links changed: ' + foot.join());
+  for (const r of ['/about', '/faq']) { await go(p, r); assert((await p.locator('h1:visible').count()) === 1 && (await p.title()).length > 8, r + ' no longer loads'); }
+  await mockProto(p);
+  await p.locator('.site-header .nav a', { hasText: 'HUMAN App' }).click();
+  await p.waitForURL('**/app-preview');
+  await p.waitForLoadState('load');
+  assert((await p.locator('.site-header .nav a[aria-current="page"]').allInnerTexts()).join() === 'HUMAN App', 'HUMAN App not marked current');
+  for (const w of [1024, 1100, 1280, 1920]) {
+    await p.setViewportSize({ width: w, height: 800 });
+    await p.waitForTimeout(120);
+    const fit = await p.evaluate(() => { const shell = document.querySelector('.site-header__shell').getBoundingClientRect(); const kids = [...document.querySelectorAll('.site-header__shell > *')].filter((e) => getComputedStyle(e).display !== 'none').map((e) => e.getBoundingClientRect()); const overlap = kids.some((a, i) => kids.some((b, j) => j > i && a.right > b.left + 1 && b.right > a.left + 1)); const links = [...document.querySelectorAll('.site-header .nav a')].map((e) => e.getBoundingClientRect().height); return { inside: kids.every((k) => k.left >= shell.left - 1 && k.right <= shell.right + 1), overlap, oneLine: links.every((h) => h < 60) }; });
+    assert(fit.inside && !fit.overlap && fit.oneLine, `capsule at ${w}: ${JSON.stringify(fit)}`);
+  }
+  await p.context().close();
+  const m = await ctx({ viewport: { width: 390, height: 844 } });
+  await mockProto(m);
+  await go(m, '/faq');
+  await m.locator('[data-menu-open]').click();
+  const ml = await m.locator('#mobile-menu nav a').allInnerTexts();
+  assert(ml.map((l) => l.replace(/\s*→\s*$/, '').trim()).join('|') === 'How it works|Explore Plans|For Her|For Him|HUMAN App|Join the waitlist', 'mobile menu: ' + ml.join('|'));
+  await m.locator('#mobile-menu nav a', { hasText: 'HUMAN App' }).click();
+  await m.waitForURL('**/app-preview');
+  await m.waitForLoadState('load');
+  await m.locator('[data-menu-open]').click();
+  assert((await m.locator('#mobile-menu nav a[aria-current="page"]').innerText()) === 'HUMAN App', 'mobile active state');
+  await m.context().close();
+});
+
+await test('APP-01', '/app-preview: the prototype in a sandboxed frame (scripts and forms only, no same-origin, no powerful features, no referrer); one screen with the navigation, a way back and the example-data disclosure; no footer, no page scroll; the frame cannot move or read the page', async () => {
+  for (const [w, h, mobile, fit] of [[1920, 1080, 0, 'fill'], [1440, 900, 0, 'scale'], [1366, 768, 0, 'scale'], [1366, 650, 0, 'column'], [820, 1180, 1, 'fill'], [1180, 820, 1, 'scale'], [390, 844, 1, 'fill'], [360, 640, 1, 'fill']]) {
+    const p = await ctx({ viewport: { width: w, height: h }, isMobile: !!mobile, hasTouch: !!mobile });
+    await mockProto(p);
+    await go(p, '/app-preview');
+    await p.waitForFunction(() => document.querySelector('[data-ap]').dataset.apState === 'ready', null, { timeout: 15000 });
+    const d = await p.evaluate(() => {
+      const f = document.querySelector('[data-ap-frame]'); const r = f.getBoundingClientRect(); const st = f.parentElement.getBoundingClientRect(); const hd = document.querySelector('.site-header__shell').getBoundingClientRect();
+      return { sandbox: f.getAttribute('sandbox'), ref: f.getAttribute('referrerpolicy'), title: f.title, allow: f.getAttribute('allow'), src: f.getAttribute('src'), h1: [...document.querySelectorAll('h1')].map((x) => x.textContent.trim()), back: document.querySelector('.ap__back').getAttribute('href'), note: document.querySelector('.ap__note').innerText.replace(/\s+/g, ' ').trim(), noteVisible: document.querySelector('.ap__note').getBoundingClientRect().height > 0, footer: !!document.querySelector('.site-footer'), scroll: [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight], frame: [r.left, r.top, r.right, r.bottom], stage: [st.left, st.top, st.right, st.bottom], hb: hd.bottom, vw: innerWidth, vh: innerHeight, fit: document.querySelector('[data-ap]').dataset.apFit, inert: f.inert, tone: document.querySelector('[data-header]').dataset.tone, frames: document.querySelectorAll('iframe').length };
+    });
+    assert(d.sandbox === 'allow-scripts allow-forms' && d.ref === 'no-referrer' && d.title.length > 20 && d.src === PROTO && d.frames === 1, `${w}×${h}: frame attributes ${JSON.stringify({ sandbox: d.sandbox, ref: d.ref, src: d.src })}`);
+    for (const f of ['camera', 'microphone', 'geolocation', 'payment', 'usb', 'clipboard-read', 'display-capture', 'fullscreen']) assert(new RegExp(`${f} 'none'`).test(d.allow), `${w}×${h}: ${f} not refused`);
+    assert(d.h1.length === 1 && d.back === '/' && /Interactive prototype · Example data only/.test(d.note) && d.noteVisible && !d.footer, `${w}×${h}: page furniture ${JSON.stringify({ h1: d.h1, back: d.back, note: d.note, footer: d.footer })}`);
+    assert(d.scroll[0] <= 0 && d.scroll[1] <= 0, `${w}×${h}: the page scrolls ${d.scroll}`);
+    assert(d.fit === fit && !d.inert && d.stage[1] >= d.hb && Math.abs(d.stage[3] - d.vh) < 1 && d.frame[0] >= d.stage[0] - 0.5 && d.frame[2] <= d.stage[2] + 0.5 && d.frame[3] <= d.stage[3] + 0.5 && d.frame[1] >= d.stage[1] - 0.5, `${w}×${h}: fit ${d.fit} (expected ${fit}), frame ${d.frame.map(Math.round)} in ${d.stage.map(Math.round)}`);
+    assert(d.tone === 'dark', `${w}×${h}: navigation tone ${d.tone}`);
+    // what the prototype is given to lay itself out in: at least its 800px wide layout, or a phone-width column
+    const inner = await p.frames().find((x) => x.url().startsWith(PROTO)).evaluate(() => [innerWidth, innerHeight]);
+    assert(fit === 'scale' ? inner[1] === 800 && inner[0] > 760 : fit === 'column' ? inner[0] <= 420 : true, `${w}×${h}: prototype viewport ${inner}`);
+    await p.context().close();
+  }
+  // isolation: the frame cannot navigate the page, read it, or keep storage
+  const p = await ctx({ viewport: { width: 1440, height: 900 } });
+  await mockProto(p);
+  await go(p, '/app-preview');
+  await p.waitForFunction(() => document.querySelector('[data-ap]').dataset.apState === 'ready', null, { timeout: 15000 });
+  const f = p.frames().find((x) => x.url().startsWith(PROTO));
+  const before = p.url();
+  const iso = await f.evaluate(() => { const out = {}; try { window.top.location.href = 'https://example.org/'; out.nav = 'attempted'; } catch (e) { out.nav = 'threw'; } try { out.parent = String(window.parent.document.title).length >= 0 ? 'READABLE' : ''; } catch (e) { out.parent = 'blocked'; } try { localStorage.setItem('x', '1'); out.storage = 'available'; } catch (e) { out.storage = 'blocked'; } try { out.cookie = document.cookie === '' ? 'empty' : 'has cookies'; document.cookie = 'a=1'; out.cookie = document.cookie ? 'WRITABLE' : 'blocked'; } catch (e) { out.cookie = 'blocked'; } try { const w = window.open('https://example.org/'); out.popup = w ? 'OPENED' : 'blocked'; } catch (e) { out.popup = 'blocked'; } out.origin = window.origin; return out; });
+  await p.waitForTimeout(600);
+  assert(p.url() === before && iso.parent === 'blocked' && iso.storage === 'blocked' && iso.cookie === 'blocked' && iso.popup === 'blocked' && iso.origin === 'null', 'frame isolation: ' + JSON.stringify(iso) + ' page now at ' + p.url());
+  assert(p.context().pages().length === 1, 'the frame opened a window');
+  // only the prototype's own host is contacted, and only with GET
+  const ext = p.requests.filter((q) => !q.url.startsWith(BASE) && !q.url.startsWith('data:'));
+  assert(ext.length > 0 && ext.every((q) => q.url.startsWith(PROTO) && q.method === 'GET'), 'requests beyond the prototype host: ' + ext.map((q) => q.method + ' ' + q.url).join(', '));
+  await p.context().close();
+});
+
+await test('APP-02', '/app-preview states: a loading message while the prototype loads; an explained fallback with Try again and Back to home when it is unreachable, incomplete or too slow; Try again recovers; Show it anyway; hidden frame out of the tab order; a message without JavaScript', async () => {
+  const state = (p) => p.evaluate(() => ({ s: document.querySelector('[data-ap]').dataset.apState, loading: !document.querySelector('[data-ap-loading]').hidden, trouble: !document.querySelector('[data-ap-trouble]').hidden, inert: document.querySelector('[data-ap-frame]').inert, reload: !document.querySelector('[data-ap-reload]').hidden }));
+  // loading
+  let p = await ctx();
+  await mockProto(p, { delay: 2500 });
+  await p.goto(BASE + '/app-preview', { waitUntil: 'domcontentloaded' });
+  await p.waitForTimeout(500);
+  let s = await state(p);
+  assert(s.s === 'loading' && s.loading && !s.trouble && s.inert && /Loading the interactive prototype/.test(await p.locator('[data-ap-loading]').innerText()), 'loading: ' + JSON.stringify(s));
+  await p.waitForFunction(() => document.querySelector('[data-ap]').dataset.apState === 'ready', null, { timeout: 15000 });
+  s = await state(p);
+  assert(!s.loading && !s.trouble && !s.inert && s.reload, 'ready: ' + JSON.stringify(s));
+  await p.context().close();
+  // unreachable host
+  p = await ctx();
+  let down = true;
+  await mockProto(p);
+  await p.route(PROTO + '**', (r) => (down ? r.abort() : r.fallback())); // registered last, so it is asked first
+  await p.goto(BASE + '/app-preview', { waitUntil: 'domcontentloaded' });
+  await p.waitForFunction(() => document.querySelector('[data-ap]').dataset.apState === 'trouble', null, { timeout: 15000 });
+  s = await state(p);
+  const txt = await p.locator('[data-ap-trouble]').innerText();
+  assert(s.trouble && !s.loading && s.inert && /isn’t loading right now/.test(txt) && /Try again/.test(txt) && /Back to home/.test(txt) && (await p.locator('[data-ap-trouble] a[href="/"]').count()) === 1, 'unreachable: ' + JSON.stringify(s) + ' ' + txt.slice(0, 80));
+  // the hidden frame takes no keyboard focus
+  for (let i = 0; i < 14; i++) { await p.keyboard.press('Tab'); assert(!(await p.evaluate(() => document.activeElement?.tagName === 'IFRAME')), 'the covered frame took focus'); }
+  // Try again recovers once the host is back
+  down = false;
+  await p.locator('[data-ap-retry]').click();
+  await p.waitForFunction(() => document.querySelector('[data-ap]').dataset.apState === 'ready', null, { timeout: 15000 });
+  await p.context().close();
+  // incomplete deployment (the page loads, its files do not): fallback, then "Show it anyway"
+  p = await ctx();
+  await mockProto(p);
+  await p.route(PROTO + 'assets/**', (r) => r.fulfill({ status: 404, body: 'not found' }));
+  await go(p, '/app-preview');
+  await p.waitForFunction(() => document.querySelector('[data-ap]').dataset.apState === 'trouble', null, { timeout: 15000 });
+  await p.locator('[data-ap-anyway]').click();
+  s = await state(p);
+  assert(s.s === 'ready' && !s.inert, 'show it anyway: ' + JSON.stringify(s));
+  await p.context().close();
+  // too slow
+  p = await ctx();
+  await p.addInitScript(() => { const st = window.setTimeout; window.setTimeout = (fn, ms, ...a) => st(fn, ms === 15000 ? 1200 : ms, ...a); });
+  await mockProto(p, { delay: 6000 });
+  await p.goto(BASE + '/app-preview', { waitUntil: 'domcontentloaded' });
+  await p.waitForFunction(() => document.querySelector('[data-ap]').dataset.apState === 'trouble', null, { timeout: 5000 });
+  await p.context().close();
+  // no JavaScript
+  p = await ctx({ javaScriptEnabled: false });
+  await mockProto(p);
+  await go(p, '/app-preview');
+  const nj = await p.evaluate(() => ({ loading: getComputedStyle(document.querySelector('[data-ap-loading]')).display, msg: document.body.innerText.includes('needs JavaScript'), back: !!document.querySelector('.ap__back[href="/"]') }));
+  assert(nj.loading === 'none' && nj.msg && nj.back, 'without JavaScript: ' + JSON.stringify(nj));
+  await p.context().close();
+});
+
+// The real hosted prototype, inside the real page. Needs network access to the prototype's host, so it only runs when
+// asked for: E2E_LIVE_PROTO=1. (APP-01 and APP-02 above use a stand-in and never leave the machine.)
+if (process.env.E2E_LIVE_PROTO) await test('APP-LIVE', 'Hosted prototype inside /app-preview: every file loads; both personas; all five tabs each; all eight journeys open; a typed question is answered; nothing is sent anywhere (no request beyond its own files, no POST)', async () => {
+  for (const [w, h, mobile] of [[1440, 900, 0], [1366, 650, 0], [820, 1180, 1], [390, 844, 1]]) {
+    const p = await ctx({ viewport: { width: w, height: h }, isMobile: !!mobile, hasTouch: !!mobile });
+    const bad = [];
+    p.on('response', (r) => r.url().startsWith(PROTO) && r.status() >= 400 && !/favicon/.test(r.url()) && bad.push(r.status() + ' ' + r.url()));
+    await go(p, '/app-preview');
+    await p.waitForFunction(() => document.querySelector('[data-ap]').dataset.apState === 'ready', null, { timeout: 40000 });
+    const f = p.frames().find((x) => x.url().startsWith(PROTO));
+    await f.waitForFunction(() => !!window.HUMAN_APP, null, { timeout: 30000 });
+    const st = () => f.evaluate(() => ({ m: window.HUMAN_APP.S.m, tab: window.HUMAN_APP.S.tab, flow: window.HUMAN_APP.S.flow ? window.HUMAN_APP.S.flow.name : null }));
+    const wait = (ms) => p.waitForTimeout(ms);
+    const side = await f.evaluate(() => getComputedStyle(document.querySelector('.side')).display !== 'none');
+    for (const who of ['rohan', 'ananya']) {
+      if (side) await f.click(`.who[data-who="${who}"]`);
+      else { await f.click('#phone [data-act="demo"]'); await wait(350); await f.click(`#sheetLayer [data-act="member"][data-arg="${who}"]`); }
+      await wait(350);
+      assert((await st()).m === who && (await f.evaluate((n) => document.querySelector('#phone').innerText.includes(n), who === 'rohan' ? 'Rohan' : 'Ananya')), `${w}×${h}: could not switch to ${who}`);
+      for (const t of ['results', 'plan', who === 'ananya' ? 'her' : 'him', 'you', 'today']) {
+        await f.evaluate((t) => [...document.querySelectorAll('#phone [data-act="tab"]')].slice(-5).find((e) => e.dataset.arg === t).click(), t);
+        await wait(250);
+        assert((await st()).tab === t, `${w}×${h}: ${who} tab ${t} did not open`);
+      }
+    }
+    for (const fl of ['join', 'book', 'track', 'kit', 'retest', 'checkin', 'coach', 'urgent']) {
+      if (side) await f.click(`.side-flows button[data-arg="${fl}"]`);
+      else { await f.click('#phone [data-act="demo"]'); await wait(350); await f.click(`#sheetLayer [data-act="flow"][data-arg="${fl}"]`); }
+      await wait(350);
+      assert((await st()).flow === fl, `${w}×${h}: journey ${fl} did not open`);
+      await f.evaluate(() => document.querySelector('#flowLayer [data-act="closeFlow"]').click());
+      await wait(250);
+    }
+    await f.evaluate(() => window.HUMAN_APP.openFlow('coach'));
+    await wait(350);
+    await f.locator('#flowLayer [data-compose] input').fill('Is this real advice?');
+    await f.locator('#flowLayer [data-compose] input').press('Enter');
+    await wait(400);
+    assert(await f.evaluate(() => document.querySelector('#flowLayer').innerText.includes('Is this real advice?')), `${w}×${h}: typed question not handled`);
+    assert(await f.evaluate(() => [...document.querySelectorAll('#phone *')].some((e) => !e.children.length && /Example data/i.test(e.textContent))), `${w}×${h}: example-data badge missing`);
+    const ext = p.requests.filter((q) => !q.url.startsWith(BASE) && !q.url.startsWith('data:'));
+    assert(ext.every((q) => q.url.startsWith(PROTO) && q.method === 'GET'), `${w}×${h}: ` + ext.filter((q) => !q.url.startsWith(PROTO) || q.method !== 'GET').map((q) => q.method + ' ' + q.url).join(', '));
+    assert(bad.length === 0, `${w}×${h}: ${bad.join(', ')}`);
+    await p.context().close();
+  }
 });
 
 await test('ZOOM', '200% text size at 390px: hero, waitlist and the informational pages grow vertically, no clipping or overflow', async () => {

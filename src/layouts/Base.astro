@@ -10,9 +10,10 @@ interface Props {
   title: string;
   description: string;
   chrome?: boolean; // false = page supplies its own header/footer (waitlist)
+  footer?: boolean; // false = header only: the page fills the screen below it (app preview)
   bodyClass?: string;
 }
-const { title, description, chrome = true, bodyClass = '' } = Astro.props;
+const { title, description, chrome = true, footer = true, bodyClass = '' } = Astro.props;
 ---
 
 <!doctype html>
@@ -39,7 +40,7 @@ const { title, description, chrome = true, bodyClass = '' } = Astro.props;
     <a class="skip" href="#main">Skip to content</a>
     {chrome && <Header />}
     <main id="main" tabindex="-1"><slot /></main>
-    {chrome && <Footer />}
+    {chrome && footer && <Footer />}
     <script>
       import '../scripts/motion.ts';
     </script>

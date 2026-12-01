@@ -1,5 +1,14 @@
 // Shared navigation + verified-status facts. Nothing here is a live-service claim.
+// Primary navigation (the header capsule and the mobile menu). "Join the waitlist" follows these as the button.
 export const NAV = [
+  { href: '/#scene-06', label: 'How it works' },
+  { href: '/explore-plans', label: 'Explore Plans' },
+  { href: '/women', label: 'For Her' },
+  { href: '/men', label: 'For Him' },
+  { href: '/app-preview', label: 'HUMAN App' },
+];
+// Footer "Explore" list. About and FAQ live here (and on their own pages), no longer in the primary navigation.
+export const FOOTER_NAV = [
   { href: '/#scene-06', label: 'How it works' },
   { href: '/explore-plans', label: 'Explore Plans' },
   { href: '/women', label: 'For Her' },
@@ -7,6 +16,15 @@ export const NAV = [
   { href: '/about', label: 'About' },
   { href: '/faq', label: 'FAQ' },
 ];
+
+// The interactive HUMAN app prototype (V3 — Sunlit), hosted separately and shown on /app-preview inside a sandboxed
+// frame. It runs entirely in the visitor's browser on invented example data: it makes no requests of its own beyond
+// loading its files, and nothing typed or chosen in it is sent anywhere (audited 2026-12-01). If this address or
+// the prototype changes, repeat that audit before publishing.
+export const APP_PROTOTYPE_URL = 'https://autonomous-blue-llmsbapm.edgeone.dev/';
+// One of the prototype's own pictures. /app-preview fetches it to tell whether the prototype's host is reachable
+// and its files are in place (a page cannot look inside a frame from another site).
+export const APP_PROTOTYPE_PROBE = 'assets/today-ananya-lt.webp';
 
 export const LEGAL = [
   { href: '/privacy', label: 'Privacy' },

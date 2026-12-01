@@ -1,0 +1,377 @@
+---
+// /app-preview — the interactive HUMAN app prototype (V3 — Sunlit), for visitors to try themselves.
+// The prototype is hosted separately (APP_PROTOTYPE_URL) and shown here unchanged, inside a sandboxed frame:
+//   sandbox="allow-scripts allow-forms"   scripts run and its one text box works; nothing else is granted. Without
+//                                         allow-same-origin the frame has no storage, cookies or origin of its own;
+//                                         without the navigation and popup permissions it cannot move this page or
+//                                         open windows. It cannot read or change anything on humanforlife.in.
+//   allow="…'none'"                       camera, microphone, location, payment and the rest are refused outright
+//   referrerpolicy="no-referrer"          the prototype's host is not told which page embedded it
+// The page around it is deliberately bare: the site's navigation, a way back, the example-data disclosure, and the
+// prototype. No footer, so the page is exactly one screen tall and only the prototype scrolls.
+import Base from '../layouts/Base.astro';
+import { APP_PROTOTYPE_URL, APP_PROTOTYPE_PROBE } from '../data/site';
+---
+
+<Base
+  title="HUMAN app prototype — try it yourself"
+  description="An interactive prototype of the HUMAN app, running on invented example data. HUMAN is in development: this is a demonstration, not a health service or medical advice."
+  footer={false}
+  bodyClass="ap-body"
+>
+  <section class="ap on-dark" aria-labelledby="ap-title" data-ap data-nav-tone="dark" data-src={APP_PROTOTYPE_URL} data-probe={APP_PROTOTYPE_URL + APP_PROTOTYPE_PROBE}>
+    <div class="wrap ap__bar">
+      <a class="ap__back" href="/"><span class="arr arr--back" aria-hidden="true">←</span> Back to home</a>
+      <h1 class="vh" id="ap-title">HUMAN app prototype</h1>
+      <p class="ap__note">
+        Interactive prototype · Example data only<span class="ap__note-more"> · <a href="/medical-disclaimer">Not medical advice</a></span>
+      </p>
+      <button class="ap__reload" type="button" data-ap-reload hidden>
+        <span aria-hidden="true">↻</span><span class="ap__reload-text"> Reload prototype</span><span class="vh ap__reload-vh">Reload prototype</span>
+      </button>
+    </div>
+
+    <div class="ap__stage">
+      <iframe
+        class="ap__frame"
+        data-ap-frame
+        src={APP_PROTOTYPE_URL}
+        title="HUMAN app prototype: an interactive demonstration running on example data"
+        sandbox="allow-scripts allow-forms"
+        allow="accelerometer 'none'; ambient-light-sensor 'none'; autoplay 'none'; bluetooth 'none'; camera 'none'; clipboard-read 'none'; clipboard-write 'none'; display-capture 'none'; encrypted-media 'none'; fullscreen 'none'; geolocation 'none'; gyroscope 'none'; hid 'none'; magnetometer 'none'; microphone 'none'; midi 'none'; payment 'none'; picture-in-picture 'none'; publickey-credentials-get 'none'; screen-wake-lock 'none'; serial 'none'; usb 'none'; web-share 'none'; xr-spatial-tracking 'none'"
+        referrerpolicy="no-referrer"
+        loading="eager"></iframe>
+
+      <!-- shown while the prototype loads (only when scripting is on: without it the frame is simply shown) -->
+      <div class="ap__state ap__state--loading" data-ap-loading role="status">
+        <p><span class="ap__pulse" aria-hidden="true"></span>Loading the interactive prototype…</p>
+      </div>
+
+      <!-- shown if the prototype cannot be reached or takes too long -->
+      <div class="ap__state ap__state--trouble" data-ap-trouble hidden>
+        <div class="ap__panel" role="alert">
+          <p class="eyebrow no-rule"><span>HUMAN app prototype</span></p>
+          <h2 class="ap__panel-title">The prototype isn’t loading right now.</h2>
+          <p class="ap__panel-text">It is hosted separately from this website and may be briefly unavailable. Nothing is wrong with your device.</p>
+          <div class="ap__actions">
+            <button class="btn" type="button" data-ap-retry>Try again <span class="arr" aria-hidden="true">→</span></button>
+            <a class="link" href="/">Back to home <span class="arr" aria-hidden="true">→</span></a>
+          </div>
+          <p class="note"><button class="ap__anyway" type="button" data-ap-anyway>Show it anyway</button></p>
+        </div>
+      </div>
+
+      <noscript>
+        <div class="ap__state ap__state--noscript">
+          <div class="ap__panel">
+            <h2 class="ap__panel-title">The interactive prototype needs JavaScript.</h2>
+            <p class="ap__panel-text">Turn JavaScript on in your browser to try it, or go back to the website.</p>
+            <div class="ap__actions"><a class="btn" href="/">Back to home <span class="arr" aria-hidden="true">→</span></a></div>
+          </div>
+        </div>
+      </noscript>
+    </div>
+  </section>
+</Base>
+
+<script>
+  // Loading and fallback for the embedded prototype. The frame is cross-origin and sandboxed, so this page cannot
+  // look inside it; it can only know that the frame finished loading, and whether one of the prototype's own
+  // pictures can be fetched (which fails when the host is down or the deployment is incomplete).
+  const root = document.querySelector<HTMLElement>('[data-ap]');
+  if (root) {
+    const frame = root.querySelector<HTMLIFrameElement>('[data-ap-frame]')!;
+    const loading = root.querySelector<HTMLElement>('[data-ap-loading]')!;
+    const trouble = root.querySelector<HTMLElement>('[data-ap-trouble]')!;
+    const reload = root.querySelector<HTMLButtonElement>('[data-ap-reload]')!;
+    const src = root.dataset.src!;
+    const probeUrl = root.dataset.probe!;
+    const SLOW_MS = 15000; // a prototype that has not loaded by now is treated as unavailable
+
+    let loaded = false; // the frame fired "load"
+    let reachable: boolean | null = null; // the probe's answer (null: not known yet)
+    let override = false; // the visitor chose "Show it anyway"
+    let slow = 0;
+    let attempt = 0;
+
+    function show() {
+      const bad = !override && (reachable === false || (!loaded && slow === -1));
+      const ready = !bad && loaded && (reachable !== null || override);
+      root!.dataset.apState = bad ? 'trouble' : ready ? 'ready' : 'loading';
+      trouble.hidden = !bad;
+      loading.hidden = bad || ready;
+      reload.hidden = !ready;
+      // while a message covers it, the frame is out of the tab order and hidden from assistive technology
+      frame.inert = !ready;
+    }
+
+    function probe() {
+      const n = ++attempt;
+      reachable = null;
+      if (navigator.onLine === false) {
+        reachable = false;
+        return show();
+      }
+      const img = new Image();
+      img.referrerPolicy = 'no-referrer';
+      img.onload = () => n === attempt && ((reachable = true), show());
+      img.onerror = () => n === attempt && ((reachable = false), show());
+      img.src = probeUrl + (n > 1 ? `?retry=${n}` : '');
+    }
+
+    function start(reloadFrame: boolean) {
+      override = false;
+      window.clearTimeout(slow);
+      slow = window.setTimeout(() => {
+        slow = -1;
+        show();
+      }, SLOW_MS);
+      if (reloadFrame) {
+        loaded = false;
+        frame.src = src;
+      }
+      probe();
+      show();
+    }
+
+    frame.addEventListener('load', () => {
+      loaded = true;
+      show();
+    });
+    root.querySelector('[data-ap-retry]')!.addEventListener('click', () => start(true));
+    reload.addEventListener('click', () => start(true));
+    root.querySelector('[data-ap-anyway]')!.addEventListener('click', () => {
+      override = true;
+      loaded = true; // whatever the frame holds is shown as it is
+      show();
+      frame.focus();
+    });
+    window.addEventListener('online', () => root.dataset.apState === 'trouble' && start(true));
+
+    // The prototype's wide layout (its side panel beside the phone) needs about 800px of height and does not
+    // scroll: on a shorter frame the panel's top and bottom (who you are viewing as, the journeys, its example-data
+    // note) would be cut off. So, without touching the prototype:
+    //   fill    enough height, or a phone-width frame: the frame simply fills the space
+    //   scale   a little short (laptops): the frame is laid out 800px tall and scaled down to fit, never below 75 %
+    //   column  shorter still: the frame becomes a phone-width column, where the prototype switches to its own
+    //           phone layout (everything is then reached from its "Example data" button)
+    const stage = frame.parentElement!;
+    const NEED = 800;
+    const MIN_SCALE = 0.75;
+    const COLUMN = 420;
+    const PHONE_LAYOUT = 760; // the prototype's own breakpoint
+    function fit() {
+      const w = stage.clientWidth;
+      const h = stage.clientHeight;
+      const mode = w <= PHONE_LAYOUT || h >= NEED ? 'fill' : h / NEED >= MIN_SCALE ? 'scale' : 'column';
+      root!.dataset.apFit = mode;
+      if (mode === 'scale') {
+        const k = h / NEED;
+        frame.style.width = `${(w / k).toFixed(2)}px`;
+        frame.style.height = `${NEED}px`;
+        frame.style.transform = `scale(${k.toFixed(5)})`;
+      } else {
+        frame.style.width = mode === 'column' ? `${Math.min(w, COLUMN)}px` : '';
+        frame.style.height = '';
+        frame.style.transform = '';
+      }
+    }
+    new ResizeObserver(fit).observe(stage);
+    fit();
+
+    root.classList.add('is-scripted');
+    start(false);
+  }
+</script>
+
+<style>
+  /* the page is exactly one screen: the navigation, one quiet line, and the prototype */
+  :global(body.ap-body) {
+    background: var(--carbon);
+  }
+  .ap {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100vh;
+    height: 100dvh;
+    min-height: 420px;
+    /* the navigation capsule ends 68px down; the prototype gets every pixel below it that the one line leaves */
+    padding-top: 70px;
+    background: var(--carbon);
+    color: var(--text-on-dark);
+  }
+  .ap__bar {
+    display: flex;
+    align-items: center;
+    gap: 8px 20px;
+    width: 100%;
+    min-height: 44px;
+    font-size: var(--fs-note);
+  }
+  .ap__back {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    margin-right: auto;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .ap__back:hover {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+  .ap__note {
+    margin: 0;
+    color: var(--muted-on-dark, rgba(243, 239, 230, 0.72));
+    text-align: right;
+    letter-spacing: 0.01em;
+  }
+  .ap__note a {
+    color: inherit;
+    text-underline-offset: 3px;
+  }
+  .ap__reload {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 4px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .ap__reload:hover {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+  .ap__reload[hidden] {
+    display: none;
+  }
+  .ap__reload-vh {
+    display: none;
+  }
+
+  .ap__stage {
+    position: relative;
+    min-height: 0;
+    overflow: hidden;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .ap__frame {
+    display: block;
+    width: 100%;
+    height: 100%;
+    margin-inline: auto;
+    border: 0;
+    background: var(--carbon);
+    transform-origin: 0 0;
+  }
+  .ap__state {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 24px var(--gutter);
+    background: var(--carbon);
+    text-align: center;
+  }
+  .ap__state[hidden] {
+    display: none;
+  }
+  /* without scripting there is nothing to clear the loading message, so it is never shown */
+  .ap:not(.is-scripted) .ap__state--loading {
+    display: none;
+  }
+  .ap__state--loading p {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0;
+    color: rgba(243, 239, 230, 0.78);
+    font-size: var(--fs-small);
+  }
+  .ap__pulse {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .ap__pulse {
+      animation: ap-pulse 1.4s ease-in-out infinite;
+    }
+  }
+  @keyframes ap-pulse {
+    0%,
+    100% {
+      opacity: 0.35;
+    }
+    50% {
+      opacity: 1;
+    }
+  }
+  .ap__panel {
+    max-width: 34em;
+  }
+  .ap__panel-title {
+    margin: 14px 0 12px;
+    font-size: clamp(1.5rem, 2.6vw, 2.125rem);
+    font-weight: 600;
+    line-height: 1.15;
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+  }
+  .ap__panel-text {
+    margin: 0 auto;
+    max-width: 30em;
+    color: rgba(243, 239, 230, 0.78);
+  }
+  .ap__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 14px 28px;
+    margin-top: 28px;
+  }
+  .ap__panel .note {
+    margin-top: 22px;
+  }
+  .ap__anyway {
+    min-height: 44px;
+    padding: 0 6px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    cursor: pointer;
+  }
+
+  /* phones: one compact line, so the prototype keeps the screen */
+  @media (max-width: 699px) {
+    .ap__bar {
+      gap: 4px 12px;
+      font-size: 0.75rem;
+    }
+    .ap__note-more,
+    .ap__reload-text {
+      display: none;
+    }
+    .ap__reload-vh {
+      display: inline;
+    }
+    .ap__reload {
+      min-width: 44px;
+      justify-content: center;
+      font-size: 1.125rem;
+    }
+  }
+</style>

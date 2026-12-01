@@ -1,7 +1,8 @@
 ---
-// Scene 07, Scene 08, Her/Him portals, app prototype slot, final invitation.
+// Scene 07, Scene 08, Her/Him portals, the planned experience, the app showcase (The Convergence), final invitation.
 // Photographs load by filename through <Slot>; until they exist each frame shows abstract artwork.
 import Slot from '../Slot.astro';
+import Convergence from './Convergence.astro';
 import { STAGES } from '../../data/site';
 // Six points on a circle, starting at the top and running clockwise, for the planned-journey schematic.
 const ring = STAGES.map((st, i) => {
@@ -95,7 +96,8 @@ const differs = ['Your age', 'Your lifestyle', 'Your health history', 'Your prio
 </section>
 
 <!-- The planned experience. An honest schematic of the journey the app is being prototyped to carry:
-     stage names only. No screens, values, dashboards or records are shown or implied (Part H). -->
+     stage names only. The schematic itself shows no screens, values, dashboards or records (Part H); example
+     screens from the interactive prototype follow in the showcase directly below. -->
 <section class="section on-light app" id="app" aria-labelledby="app-title">
   <div class="wrap split">
     <div class="a">
@@ -106,14 +108,13 @@ const differs = ['Your age', 'Your lifestyle', 'Your health history', 'Your prio
       </h2>
       <div class="prose" data-reveal style="--d:120ms">
         <p>
-          We’re prototyping an app to carry the connected journey. We’ll show real screens from that prototype here
-          once they’re ready to share — not mock-ups made for a website.
+          We’re prototyping an app to carry the connected journey. Explore an interactive prototype below.
         </p>
       </div>
       <dl class="app__facts" data-reveal style="--d:180ms">
         <div><dt>Status</dt><dd>A prototype is in development.</dd></div>
-        <div><dt>Screens</dt><dd>None are shown yet.</dd></div>
-        <div><dt>Today</dt><dd>Nothing here can be used or purchased.</dd></div>
+        <div><dt>Screens</dt><dd>Example app screens are shown below.</dd></div>
+        <div><dt>Today</dt><dd>The service is not yet available for purchase or use.</dd></div>
       </dl>
     </div>
     <div class="b">
@@ -136,12 +137,15 @@ const differs = ['Your age', 'Your lifestyle', 'Your health history', 'Your prio
           </div>
         </div>
         <figcaption class="note">
-          A schematic of the planned journey — not a screen from the app. No screens are shown yet.
+          A schematic of the planned journey — not a screen from the app.
         </figcaption>
       </figure>
     </div>
   </div>
 </section>
+
+<!-- The HUMAN app showcase: two example screens from the interactive prototype, and the way in to it -->
+<Convergence />
 
 <!-- Final invitation -->
 <section class="on-dark final" id="join" aria-labelledby="join-title">
